@@ -1,0 +1,180 @@
+-- Lomo · esquema de Supabase
+-- Pegá este archivo completo en Supabase > SQL Editor > New query > Run.
+-- Es idempotente: se puede correr más de una vez sin romper nada.
+-- RLS está activado en TODAS las tablas. Nunca uses la service_role en el frontend.
+
+-- ───────────────────────── Tablas ─────────────────────────
+
+create table if not exists public.profiles (
+  id                   uuid primary key references auth.users on delete cascade,
+  name                 text not null default '',
+  yearly_goal          int  not null default 24 check (yearly_goal between 1 and 999),
+  locale               text not null default 'es' check (locale in ('es', 'en')),
+  onboarding_completed boolean not null default false,
+  updated_at           timestamptz not null default now()
+);
+
+-- Catálogo compartido de libros. `created_by` permite que solo quien creó
+-- la ficha pueda corregirla (evita que un usuario pise datos de otro).
+create table if not exists public.books (
+  id             text primary key,
+  title          text not null,
+  author         text not null default '',
+  cover_url      text,
+  pages          int,
+  description    text,
+  published_year int,
+  isbn           text,
+  created_by     uuid default auth.uid() references auth.users on delete set null
+);
+
+create table if not exists public.user_books (
+  id                uuid primary key default gen_random_uuid(),
+  user_id           uuid not null references auth.users on delete cascade,
+  book_id           text not null references public.books(id),
+  status            text not null default 'want' check (status in ('want', 'reading', 'read')),
+  rating            numeric check (rating is null or (rating >= 0.5 and rating <= 5)),
+  review            text,
+  note              text,              -- nota de versiones anteriores (reviewOf = review ?? note)
+  custom_synopsis   text,
+  favorite_position int check (favorite_position is null or favorite_position between 1 and 4),
+  added_at          timestamptz not null default now(),
+  finished_at       timestamptz,
+  updated_at        timestamptz not null default now(),
+  unique (user_id, book_id)
+);
+
+create table if not exists public.book_quotes (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references auth.users on delete cascade,
+  book_id    text not null references public.books(id),
+  text       text not null,
+  page       int,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.book_journal_notes (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references auth.users on delete cascade,
+  book_id    text not null references public.books(id),
+  text       text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.lists (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references auth.users on delete cascade,
+  name       text not null,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.list_items (
+  list_id  uuid not null references public.lists(id) on delete cascade,
+  book_id  text not null references public.books(id),
+  position int  not null default 0,
+  primary key (list_id, book_id)
+);
+
+create table if not exists public.reading_sessions (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references auth.users on delete cascade,
+  book_id    text not null references public.books(id),
+  date       date not null,
+  pages_read int  not null default 0 check (pages_read >= 0),
+  end_page   int,
+  created_at timestamptz not null default now()
+);
+
+-- Columnas nuevas sobre tablas que ya existían (idempotente)
+alter table public.user_books         add column if not exists current_page int check (current_page is null or current_page >= 0);
+alter table public.user_books         add column if not exists has_spoilers boolean not null default false;  -- la reseña tiene spoilers
+alter table public.book_journal_notes add column if not exists has_spoilers boolean not null default false;
+
+create index if not exists user_books_user_idx   on public.user_books (user_id);
+create index if not exists book_quotes_user_idx  on public.book_quotes (user_id, book_id);
+create index if not exists book_notes_user_idx   on public.book_journal_notes (user_id, book_id);
+create index if not exists lists_user_idx        on public.lists (user_id);
+create index if not exists reading_sessions_user_idx on public.reading_sessions (user_id, date);
+
+-- ───────────────────────── Row Level Security ─────────────────────────
+
+alter table public.profiles           enable row level security;
+alter table public.books              enable row level security;
+alter table public.user_books         enable row level security;
+alter table public.book_quotes        enable row level security;
+alter table public.book_journal_notes enable row level security;
+alter table public.lists              enable row level security;
+alter table public.reading_sessions   enable row level security;
+alter table public.list_items         enable row level security;
+
+-- profiles: cada quien solo ve y edita su fila
+drop policy if exists "profiles_select_own" on public.profiles;
+drop policy if exists "profiles_insert_own" on public.profiles;
+drop policy if exists "profiles_update_own" on public.profiles;
+drop policy if exists "profiles_delete_own" on public.profiles;
+create policy "profiles_select_own" on public.profiles for select to authenticated using (auth.uid() = id);
+create policy "profiles_insert_own" on public.profiles for insert to authenticated with check (auth.uid() = id);
+create policy "profiles_update_own" on public.profiles for update to authenticated using (auth.uid() = id) with check (auth.uid() = id);
+create policy "profiles_delete_own" on public.profiles for delete to authenticated using (auth.uid() = id);
+
+-- books: lectura para usuarios autenticados; alta para cualquier autenticado;
+-- edición/baja solo de las fichas que creó cada quien.
+drop policy if exists "books_select_authenticated" on public.books;
+drop policy if exists "books_insert_authenticated" on public.books;
+drop policy if exists "books_update_creator"       on public.books;
+create policy "books_select_authenticated" on public.books for select to authenticated using (true);
+create policy "books_insert_authenticated" on public.books for insert to authenticated with check (created_by = auth.uid());
+create policy "books_update_creator"       on public.books for update to authenticated using (created_by = auth.uid()) with check (created_by = auth.uid());
+
+-- user_books / book_quotes / book_journal_notes / lists / reading_sessions: solo del dueño
+do $$
+declare t text;
+begin
+  foreach t in array array['user_books', 'book_quotes', 'book_journal_notes', 'lists', 'reading_sessions'] loop
+    execute format('drop policy if exists "%1$s_select_own" on public.%1$s', t);
+    execute format('drop policy if exists "%1$s_insert_own" on public.%1$s', t);
+    execute format('drop policy if exists "%1$s_update_own" on public.%1$s', t);
+    execute format('drop policy if exists "%1$s_delete_own" on public.%1$s', t);
+    execute format('create policy "%1$s_select_own" on public.%1$s for select to authenticated using (auth.uid() = user_id)', t);
+    execute format('create policy "%1$s_insert_own" on public.%1$s for insert to authenticated with check (auth.uid() = user_id)', t);
+    execute format('create policy "%1$s_update_own" on public.%1$s for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id)', t);
+    execute format('create policy "%1$s_delete_own" on public.%1$s for delete to authenticated using (auth.uid() = user_id)', t);
+  end loop;
+end $$;
+
+-- list_items: la lista tiene que pertenecer a auth.uid()
+drop policy if exists "list_items_select_own" on public.list_items;
+drop policy if exists "list_items_insert_own" on public.list_items;
+drop policy if exists "list_items_update_own" on public.list_items;
+drop policy if exists "list_items_delete_own" on public.list_items;
+create policy "list_items_select_own" on public.list_items for select to authenticated
+  using (exists (select 1 from public.lists l where l.id = list_id and l.user_id = auth.uid()));
+create policy "list_items_insert_own" on public.list_items for insert to authenticated
+  with check (exists (select 1 from public.lists l where l.id = list_id and l.user_id = auth.uid()));
+create policy "list_items_update_own" on public.list_items for update to authenticated
+  using (exists (select 1 from public.lists l where l.id = list_id and l.user_id = auth.uid()))
+  with check (exists (select 1 from public.lists l where l.id = list_id and l.user_id = auth.uid()));
+create policy "list_items_delete_own" on public.list_items for delete to authenticated
+  using (exists (select 1 from public.lists l where l.id = list_id and l.user_id = auth.uid()));
+
+-- ───────────────────────── Perfil automático al registrarse ─────────────────────────
+
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.profiles (id) values (new.id) on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- Perfiles de usuarios que ya existían antes de correr este script
+insert into public.profiles (id) select id from auth.users on conflict (id) do nothing;

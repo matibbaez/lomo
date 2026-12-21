@@ -1,0 +1,23 @@
+# dependencias y build
+node_modules
+.next
+out
+next-env.d.ts
+*.tsbuildinfo
+
+# credenciales: nunca se suben (el ejemplo sí)
+.env
+.env.*
+!.env.local.example
+
+# temporales / backups
+*.bak
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+/SearchView.tsx
+
+# Vercel y configuración local de herramientas
+.vercel
+.claude/settings.local.json

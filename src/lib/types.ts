@@ -1,0 +1,99 @@
+export type Book = {
+  /** Identificador estable (clave de Open Library o `isbn:<n>`) */
+  id: string;
+  title: string;
+  author: string;
+  year?: number;
+  coverUrl?: string;
+  isbn?: string;
+  pages?: number;
+  description?: string;
+  /** Sinopsis escrita por el usuario; tiene prioridad sobre cualquier otra. */
+  customSynopsis?: string;
+};
+
+export type Lang = "es" | "en";
+
+export type ReadStatus = "reading" | "want" | "read";
+
+export const STATUS_LABEL: Record<ReadStatus, string> = {
+  reading: "Leyendo",
+  want: "Pendientes",
+  read: "Leídos",
+};
+
+export type LibraryEntry = {
+  book: Book;
+  status: ReadStatus;
+  favorite: boolean;
+  addedAt: number;
+  finishedAt?: number;
+  /** 0.5 a 5, en pasos de 0.5 */
+  rating?: number;
+  /** Nota única de versiones anteriores. Si no hay `review`, se muestra como reseña. */
+  note?: string;
+  /** Reseña final completa. */
+  review?: string;
+  /** La reseña cuenta partes del libro: se muestra difuminada. */
+  hasSpoilers?: boolean;
+  /** Página por la que va (solo tiene sentido mientras lo está leyendo). */
+  currentPage?: number;
+  /** Pasajes o frases textuales del libro. */
+  quotes?: Quote[];
+  /** Apuntes sueltos de lectura (bitácora). */
+  journalNotes?: JournalNote[];
+};
+
+export type Quote = { id: string; text: string; page?: number; createdAt: number };
+export type JournalNote = { id: string; text: string; createdAt: number; hasSpoilers?: boolean };
+
+/** Páginas leídas en un día (se registra sola al avanzar el progreso). */
+export type ReadingSession = {
+  id: string;
+  bookId: string;
+  /** Día local, YYYY-MM-DD */
+  date: string;
+  pagesRead: number;
+  endPage?: number;
+  createdAt: number;
+};
+
+/** Día local (no UTC) en formato YYYY-MM-DD. */
+export const dayKey = (ms: number = Date.now()) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/** La reseña vigente, con compatibilidad hacia la `note` vieja. */
+export const reviewOf = (e?: Pick<LibraryEntry, "review" | "note">) => e?.review ?? e?.note ?? "";
+
+export type BookList = {
+  id: string;
+  name: string;
+  bookIds: string[];
+};
+
+export type ShelfState = {
+  name: string;
+  yearlyGoal: number;
+  initialBooks: Book[];
+  onboardingCompleted: boolean;
+  library: Record<string, LibraryEntry>;
+  lists: BookList[];
+  sessions: ReadingSession[];
+  lang: Lang;
+};
+
+/** "/works/OL123W" -> "OL123W" (las claves con "/" no sirven en una URL). */
+export const bookSlug = (id: string) => id.replace(/^\/works\//, "");
+export const bookHref = (id: string) => `/libro/${encodeURIComponent(bookSlug(id))}`;
+
+/** Quita subtítulos redundantes: "(Edición…)", "[Spanish]", ": una novela", " / autor". */
+export function cleanTitle(raw: string): string {
+  let t = raw.replace(/\s*[([][^)\]]*[)\]]/g, "");
+  t = t.split(" / ")[0];
+  const i = t.indexOf(":");
+  if (i > 2) t = t.slice(0, i);
+  t = t.replace(/\s+/g, " ").trim();
+  return t || raw.trim();
+}
