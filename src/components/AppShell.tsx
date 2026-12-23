@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Library, Search, ScanLine, User } from "lucide-react";
 import BookLoader from "@/components/BookLoader";
 import { actions, useShelf } from "@/lib/store";
@@ -15,7 +15,7 @@ const LINKS: { href: string; label: Key; Icon: typeof Library }[] = [
   { href: "/perfil", label: "nav_profile", Icon: User },
 ];
 
-const MIN_LOADER_MS = 750;
+const MIN_LOADER_MS = 1300; // alcanza para la entrada y la primera ola
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -23,6 +23,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const { hydrated, onboardingCompleted, name, lang, userId, sync } = useShelf();
   const { t } = useT();
   const [scrolled, setScrolled] = useState(false);
+  const reduceMotion = useReducedMotion();
 
   // Carga inicial: el loader se ve al menos MIN_LOADER_MS aunque todo responda antes (evita el destello).
   const [minElapsed, setMinElapsed] = useState(false);
@@ -81,12 +82,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         {showLoader && (
           <motion.div
             key="boot-loader"
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-bg"
+            className="fixed inset-0 z-[60] flex items-center justify-center overflow-hidden bg-bg"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1, transition: { duration: 0.15 } }}
-            exit={{ opacity: 0, transition: { duration: 0.3, ease: "easeOut" } }}
+            // Se va con un zoom hacia adelante: el fondo se desvanece un instante después.
+            exit={{ opacity: 0, pointerEvents: "none", transition: { duration: 0.35, delay: 0.2, ease: "easeIn" } }}
           >
-            <BookLoader label={t("loading")} />
+            <motion.div
+              exit={reduceMotion ? undefined : { scale: 2.6, opacity: 0, transition: { duration: 0.55, ease: [0.7, 0, 0.84, 0] } }}
+            >
+              <BookLoader label={t("loading")} />
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

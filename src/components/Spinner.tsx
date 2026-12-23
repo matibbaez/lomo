@@ -1,12 +1,13 @@
-import Logo from "@/components/Logo";
+/** Alturas del logo, relativas a la más alta. */
+const BARS = [0.76, 1, 0.86, 0.68];
 
-/** Indicador chico de espera: el logo respirando. Hereda el color vía `currentColor`. */
+/** Indicador chico de espera: los lomos del logo en ola. Hereda el color vía `currentColor`. */
 export default function Spinner({
   size = 16,
   className = "text-accent",
   label,
 }: {
-  size?: number | string;
+  size?: number;
   className?: string;
   label?: string;
 }) {
@@ -15,9 +16,16 @@ export default function Spinner({
       role={label ? "status" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
-      className={`inline-flex shrink-0 ${className}`}
+      style={{ height: size, gap: Math.max(1.5, size * 0.11) }}
+      className={`inline-flex shrink-0 items-end ${className}`}
     >
-      <Logo mono className="breathe w-auto" style={{ height: size }} />
+      {BARS.map((h, i) => (
+        <span
+          key={i}
+          className="ld-mini block rounded-[0.5px] bg-current"
+          style={{ "--i": i, height: `${h * 100}%`, width: Math.max(2, size * 0.19) } as React.CSSProperties}
+        />
+      ))}
     </span>
   );
 }
