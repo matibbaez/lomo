@@ -8,6 +8,9 @@ import Cover from "@/components/Cover";
 import Spinner from "@/components/Spinner";
 import { actions } from "@/lib/store";
 import { useBookSearch } from "@/lib/useBookSearch";
+import { FieldError } from "@/components/AuthFields";
+import GoalInput from "@/components/GoalInput";
+import { LIMITS, goalError, nameError, validGoal } from "@/lib/validate";
 import { useT, type TFn } from "@/lib/i18n";
 import { SUGGESTED_BOOKS } from "@/lib/mock";
 import type { Book } from "@/lib/types";
@@ -30,15 +33,16 @@ export default function OnboardingPage() {
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
   const [name, setName] = useState("");
-  const [goal, setGoal] = useState(24);
+  const [goal, setGoal] = useState("24");
+  const [tried, setTried] = useState(false); // ya intentó avanzar: recién ahí se marca el campo vacío
   const [picked, setPicked] = useState<Book[]>([]);
   const finishing = useRef(false);
 
-  const canContinue = step === 1 ? name.trim().length > 0 : true;
-
   const next = useCallback(() => {
-    if (step === 1) actions.setName(name.trim());
-    if (step === 2) actions.setYearlyGoal(goal);
+    if ((step === 1 && nameError(name)) || (step === 2 && goalError(goal))) return setTried(true);
+    setTried(false);
+    if (step === 1) actions.setName(name.trim().normalize("NFC"));
+    if (step === 2) actions.setYearlyGoal(Number(goal));
     if (step < TOTAL - 1) {
       setDir(1);
       setStep((s) => s + 1);
@@ -54,6 +58,7 @@ export default function OnboardingPage() {
 
   const back = () => {
     if (step === 0) return;
+    setTried(false);
     setDir(-1);
     setStep((s) => s - 1);
   };
@@ -64,13 +69,12 @@ export default function OnboardingPage() {
       if (e.key !== "Enter" || e.isComposing) return;
       if (e.target instanceof HTMLButtonElement) return;
       if (step === TOTAL - 1) return;
-      if (!canContinue) return;
       e.preventDefault();
       next();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [step, canContinue, next]);
+  }, [step, next]);
 
   const togglePick = (b: Book) =>
     setPicked((p) => (p.some((x) => x.id === b.id) ? p.filter((x) => x.id !== b.id) : [...p, b]));
@@ -112,8 +116,8 @@ export default function OnboardingPage() {
             className="flex min-h-0 flex-1 flex-col"
           >
             {step === 0 && <Welcome t={t} />}
-            {step === 1 && <NameStep t={t} value={name} onChange={setName} />}
-            {step === 2 && <GoalStep t={t} value={goal} onChange={setGoal} />}
+            {step === 1 && <NameStep t={t} value={name} onChange={setName} tried={tried} />}
+            {step === 2 && <GoalStep t={t} value={goal} onChange={setGoal} tried={tried} />}
             {step === 3 && <BooksStep t={t} picked={picked} onToggle={togglePick} />}
           </motion.section>
         </AnimatePresence>
@@ -121,8 +125,7 @@ export default function OnboardingPage() {
         <div className="pt-6">
           <button
             onClick={next}
-            disabled={!canContinue}
-            className="mx-auto h-12 w-full rounded-[4px] bg-accent md:max-w-xs text-[15px] font-medium text-bg transition-[opacity,transform] active:scale-[0.98] disabled:opacity-30 disabled:active:scale-100"
+            className="mx-auto block h-12 w-full rounded-[4px] bg-accent md:max-w-xs text-[15px] font-medium text-bg transition-transform active:scale-[0.98]"
           >
             {step === 0 ? t("ob_start") : step === TOTAL - 1 ? (picked.length ? t("ob_done", { n: picked.length }) : t("ob_skip")) : t("ob_continue")}
           </button>
@@ -147,7 +150,10 @@ function Welcome({ t }: { t: TFn }) {
   );
 }
 
-function NameStep({ t, value, onChange }: { t: TFn; value: string; onChange: (v: string) => void }) {
+function NameStep({ t, value, onChange, tried }: { t: TFn; value: string; onChange: (v: string) => void; tried: boolean }) {
+  const problem = nameError(value);
+  // Un símbolo o un número se avisa al toque; el largo y el vacío, al intentar avanzar.
+  const shown = problem && (tried || problem === "v_name_chars") ? t(problem) : null;
   return (
     <div className="flex flex-1 flex-col justify-center pb-16">
       <h2 className="font-serif text-4xl leading-tight tracking-tight md:text-5xl">{t("ob_name_q")}</h2>
@@ -155,43 +161,54 @@ function NameStep({ t, value, onChange }: { t: TFn; value: string; onChange: (v:
         autoFocus
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        maxLength={40}
+        maxLength={LIMITS.nameMax}
+        aria-invalid={!!shown}
+        aria-describedby={shown ? "ob-name-error" : undefined}
         autoComplete="given-name"
         enterKeyHint="next"
         aria-label={t("ob_name_ph")}
         placeholder={t("ob_name_ph")}
         className="bare-input mt-12 w-full border-b border-white/15 bg-transparent pb-3 font-serif text-5xl text-fg placeholder:text-muted/40 transition-colors focus:border-fg/60 md:text-6xl"
       />
+      <FieldError id="ob-name-error">{shown}</FieldError>
     </div>
   );
 }
 
-function GoalStep({ t, value, onChange }: { t: TFn; value: number; onChange: (v: number) => void }) {
-  const set = (n: number) => onChange(Math.min(999, Math.max(1, n)));
+function GoalStep({ t, value, onChange, tried }: { t: TFn; value: string; onChange: (v: string) => void; tried: boolean }) {
+  const problem = goalError(value);
+  const shown = problem && (tried || value !== "") ? t(problem) : null;
+  const step = (d: number) => onChange(String(validGoal((Number(value) || 0) + d)));
   return (
     <div className="flex flex-1 flex-col justify-center pb-16">
       <h2 className="font-serif text-4xl leading-tight tracking-tight md:text-5xl">
         {t("ob_goal_q")}
       </h2>
-      <div className="mt-14 flex items-center justify-between">
-        <StepperButton label={t("less")} onClick={() => set(value - 1)}>
+      <div className="mt-14 flex items-center justify-between gap-4">
+        <StepperButton label={t("less")} onClick={() => step(-1)}>
           <Minus strokeWidth={1.5} className="h-6 w-6" />
         </StepperButton>
-        <span className="min-w-[3ch] text-center font-serif text-[clamp(6rem,24vw,9rem)] leading-none tabular-nums">
-          {value}
-        </span>
-        <StepperButton label={t("more")} onClick={() => set(value + 1)}>
+        <GoalInput
+          value={value}
+          onChange={onChange}
+          label={t("ob_goal_q")}
+          invalid={!!shown}
+          describedBy={shown ? "ob-goal-error" : undefined}
+          className="bare-input w-full min-w-0 bg-transparent text-center !font-serif text-[clamp(5rem,22vw,9rem)] leading-none tabular-nums"
+        />
+        <StepperButton label={t("more")} onClick={() => step(1)}>
           <Plus strokeWidth={1.5} className="h-6 w-6" />
         </StepperButton>
       </div>
+      <FieldError id="ob-goal-error">{shown}</FieldError>
       <div className="mt-14 flex gap-2">
         {GOAL_CHIPS.map((n) => (
           <button
             key={n}
-            onClick={() => set(n)}
-            aria-pressed={value === n}
+            onClick={() => onChange(String(n))}
+            aria-pressed={value === String(n)}
             className={`h-10 flex-1 rounded-[4px] border text-sm transition-[color,border-color,transform] active:scale-[0.98] ${
-              value === n ? "border-accent text-accent" : "border-line text-muted hover:text-fg"
+              value === String(n) ? "border-accent text-accent" : "border-line text-muted hover:text-fg"
             }`}
           >
             {n}
@@ -215,7 +232,7 @@ function StepperButton({
     <button
       onClick={onClick}
       aria-label={label}
-      className="flex h-14 w-14 items-center justify-center rounded-full border border-line text-muted transition-[color,border-color,transform] hover:border-white/25 hover:text-fg active:scale-[0.98]"
+      className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-line text-muted transition-[color,border-color,transform] hover:border-white/25 hover:text-fg active:scale-[0.98]"
     >
       {children}
     </button>

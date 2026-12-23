@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { LIMITS, clip, clipOpt, safeCoverUrl, validGoal, validPages, validRating } from "./validate";
 import type { Book, BookList, JournalNote, LibraryEntry, Quote, ReadingSession, ReadStatus, ShelfState } from "./types";
 
 /**
@@ -31,13 +32,13 @@ const chunk = <T,>(arr: T[], n = 200): T[][] =>
 
 const bookRow = (b: Book) => ({
   id: b.id,
-  title: b.title,
-  author: b.author ?? "",
-  cover_url: b.coverUrl ?? null,
-  pages: b.pages ?? null,
-  description: b.description ?? null,
-  published_year: b.year ?? null,
-  isbn: b.isbn ?? null,
+  title: clip(b.title || "Sin título", LIMITS.title),
+  author: clip(b.author ?? "", LIMITS.author),
+  cover_url: safeCoverUrl(b.coverUrl) ?? null,
+  pages: validPages(b.pages) ?? null,
+  description: clipOpt(b.description, LIMITS.synopsis) ?? null,
+  published_year: Number.isInteger(b.year) ? b.year! : null,
+  isbn: clipOpt(b.isbn, LIMITS.isbn) ?? null,
 });
 
 /** Posición (1–4) de cada favorito, en el orden de la biblioteca. */
@@ -53,20 +54,20 @@ const favoritePositions = (library: Remote["library"]) => {
 const userBookRow = (e: LibraryEntry, position: number | undefined) => ({
   book_id: e.book.id,
   status: e.status,
-  rating: e.rating ?? null,
-  review: e.review ?? null,
-  note: e.note ?? null,
-  custom_synopsis: e.book.customSynopsis ?? null,
+  rating: validRating(e.rating) ?? null,
+  review: clipOpt(e.review, LIMITS.review) ?? null,
+  note: clipOpt(e.note, LIMITS.review) ?? null,
+  custom_synopsis: clipOpt(e.book.customSynopsis, LIMITS.synopsis) ?? null,
   favorite_position: position ?? null,
-  current_page: e.currentPage ?? null,
+  current_page: e.currentPage == null ? null : (validPages(e.currentPage) ?? 0),
   has_spoilers: e.hasSpoilers ?? false,
   finished_exact: e.exactDate !== false,
   ownership: e.ownership ?? "own",
-  lent_by: e.lentBy ?? null,
-  synopsis_es: e.synopsisEs ?? null,
-  custom_title: e.book.custom?.title ?? null,
-  custom_pages: e.book.custom?.pages ?? null,
-  custom_cover_url: e.book.custom?.coverUrl ?? null,
+  lent_by: clipOpt(e.lentBy, LIMITS.lentBy) ?? null,
+  synopsis_es: clipOpt(e.synopsisEs, LIMITS.synopsis) ?? null,
+  custom_title: clipOpt(e.book.custom?.title, LIMITS.title) ?? null,
+  custom_pages: validPages(e.book.custom?.pages) ?? null,
+  custom_cover_url: safeCoverUrl(e.book.custom?.coverUrl) ?? null,
   added_at: iso(e.addedAt),
   finished_at: e.finishedAt ? iso(e.finishedAt) : null,
 });
@@ -98,7 +99,7 @@ export async function pullRemote(sb: SupabaseClient, uid: string): Promise<Remot
       id: b.id,
       title: b.title,
       author: b.author ?? "",
-      coverUrl: b.cover_url ?? undefined,
+      coverUrl: safeCoverUrl(b.cover_url),
       pages: b.pages ?? undefined,
       description: b.description ?? undefined,
       year: b.published_year ?? undefined,
@@ -108,7 +109,7 @@ export async function pullRemote(sb: SupabaseClient, uid: string): Promise<Remot
     const custom = {
       ...(r.custom_title ? { title: r.custom_title as string } : {}),
       ...(r.custom_pages ? { pages: r.custom_pages as number } : {}),
-      ...(r.custom_cover_url ? { coverUrl: r.custom_cover_url as string } : {}),
+      ...(safeCoverUrl(r.custom_cover_url) ? { coverUrl: safeCoverUrl(r.custom_cover_url) } : {}),
     };
     if (Object.keys(custom).length) Object.assign(book, custom, { custom });
     library[book.id] = {
@@ -194,8 +195,8 @@ export async function pushRemote(sb: SupabaseClient, uid: string, prev: Remote, 
   ) {
     const { error } = await sb.from("profiles").upsert({
       id: uid,
-      name: next.name,
-      yearly_goal: next.yearlyGoal,
+      name: clip(next.name, LIMITS.name),
+      yearly_goal: validGoal(next.yearlyGoal),
       locale: next.lang,
       onboarding_completed: next.onboardingCompleted,
       hide_synopsis: next.hideSynopsis,
@@ -263,8 +264,8 @@ export async function pushRemote(sb: SupabaseClient, uid: string, prev: Remote, 
       id: item.id,
       user_id: uid,
       book_id: bookId,
-      text: item.text,
-      page: item.page ?? null,
+      text: clip(item.text, LIMITS.quote),
+      page: validPages(item.page) ?? null,
       created_at: iso(item.createdAt),
     }));
     fail((await sb.from("book_quotes").upsert(rows, { onConflict: "id", ignoreDuplicates: true })).error);
@@ -274,7 +275,7 @@ export async function pushRemote(sb: SupabaseClient, uid: string, prev: Remote, 
       id: item.id,
       user_id: uid,
       book_id: bookId,
-      text: item.text,
+      text: clip(item.text, LIMITS.note),
       has_spoilers: Boolean((item as unknown as JournalNote).hasSpoilers),
       created_at: iso(item.createdAt),
     }));
@@ -293,8 +294,8 @@ export async function pushRemote(sb: SupabaseClient, uid: string, prev: Remote, 
       user_id: uid,
       book_id: s.bookId,
       date: s.date,
-      pages_read: s.pagesRead,
-      end_page: s.endPage ?? null,
+      pages_read: Math.min(LIMITS.pages, Math.max(0, Math.floor(s.pagesRead) || 0)),
+      end_page: validPages(s.endPage) ?? null,
       created_at: iso(s.createdAt),
     }));
   for (const part of chunk(newS)) {
@@ -315,7 +316,7 @@ export async function pushRemote(sb: SupabaseClient, uid: string, prev: Remote, 
   for (const l of next.lists) {
     const before = prevLists.get(l.id);
     if (!before || before.name !== l.name) {
-      fail((await sb.from("lists").upsert({ id: l.id, user_id: uid, name: l.name }, { onConflict: "id" })).error);
+      fail((await sb.from("lists").upsert({ id: l.id, user_id: uid, name: clip(l.name, LIMITS.listName) }, { onConflict: "id" })).error);
     }
     const had = new Set(before?.bookIds ?? []);
     const has = new Set(l.bookIds);

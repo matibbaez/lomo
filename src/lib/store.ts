@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabase } from "./supabase/client";
 import { isSupabaseConfigured } from "./supabase/config";
 import { pullRemote, pushRemote, remoteOf, type Remote } from "./cloud";
+import { LIMITS, clip, safeCoverUrl, validGoal, validPages, validRating } from "./validate";
 import { cleanTitle, dayKey, type Book, type Lang, type LibraryEntry, type Ownership, type ReadStatus, type ShelfState } from "./types";
 
 /**
@@ -80,6 +81,13 @@ const uniq = <T,>(items: T[], idOf: (x: T) => string): T[] => {
   });
 };
 
+/** Sin autor nulo ni URLs de portada peligrosas, venga de donde venga. */
+function safeBook(book: Book): Book {
+  const custom = book.custom && { ...book.custom };
+  if (custom?.coverUrl && !safeCoverUrl(custom.coverUrl)) delete custom.coverUrl;
+  return { ...book, author: book.author ?? "", pages: validPages(book.pages), coverUrl: safeCoverUrl(book.coverUrl), custom };
+}
+
 /** Limpia datos viejos o corruptos: sin ids repetidos en library, initialBooks ni lists. Idempotente. */
 function normalize(state: ShelfState): ShelfState {
   // library: se reindexa por book.id real; si dos entradas apuntan al mismo libro, queda la primera.
@@ -91,13 +99,14 @@ function normalize(state: ShelfState): ShelfState {
   for (const e of entries) {
     // Títulos guardados antes de que existiera cleanTitle.
     // Un título corregido a mano se respeta tal cual.
-    const title = e.book.custom?.title ?? cleanTitle(e.book.title);
-    library[e.book.id] = title !== e.book.title ? { ...e, book: { ...e.book, title } } : e;
+    const title = e.book.custom?.title ?? cleanTitle(e.book.title || "Sin título");
+    library[e.book.id] = { ...e, book: safeBook({ ...e.book, title }) };
   }
   return {
     ...state,
+    yearlyGoal: validGoal(state.yearlyGoal),
     library,
-    initialBooks: uniq(state.initialBooks ?? [], (b) => b.id),
+    initialBooks: uniq(state.initialBooks ?? [], (b) => b.id).map(safeBook),
     lists: uniq(state.lists ?? [], (l) => l.id).map((l) => ({ ...l, bookIds: [...new Set(l.bookIds ?? [])] })),
     sessions: uniq(state.sessions ?? [], (s) => s.id).filter((s) => library[s.bookId]),
   };
@@ -330,10 +339,10 @@ export function localImportSummary(): ImportSummary | null {
 /* ---------- acciones ---------- */
 
 export const actions = {
-  setName: (name: string) => update({ name }),
+  setName: (name: string) => update({ name: clip(name, LIMITS.name) }),
   setLang: (lang: Lang) => update({ lang }),
   setYearlyGoal: (yearlyGoal: number) =>
-    update({ yearlyGoal: Math.min(999, Math.max(1, yearlyGoal)) }),
+    update({ yearlyGoal: validGoal(yearlyGoal) }),
   setInitialBooks: (initialBooks: Book[]) => update({ initialBooks }),
 
   completeOnboarding: () => {
@@ -355,7 +364,7 @@ export const actions = {
       library: {
         ...snapshot.library,
         [book.id]: {
-          book,
+          book: safeBook(book),
           status,
           favorite: false,
           addedAt: Date.now(),
@@ -378,7 +387,7 @@ export const actions = {
         ...snapshot.library,
         [book.id]: {
           ...prev, // conserva puntaje, reseña, citas, apuntes y progreso
-          book: prev?.book ?? book,
+          book: prev?.book ?? safeBook(book),
           favorite: prev?.favorite ?? false,
           addedAt: prev?.addedAt ?? Date.now(),
           status,
@@ -391,11 +400,16 @@ export const actions = {
     });
   },
 
+  /** A la lista de compras. Si ya estaba en la estantería, conserva su estado y todo lo anotado. */
+  addWish: (book: Book) => {
+    editEntry(safeBook(book), (e) => ({ ...e, ownership: "wish", lentBy: undefined }));
+  },
+
   setOwnership: (book: Book, ownership: Ownership, lentBy?: string) => {
     editEntry(book, (e) => ({
       ...e,
       ownership: ownership === "own" ? undefined : ownership,
-      lentBy: ownership === "borrowed" ? (lentBy ?? e.lentBy) || undefined : undefined, // "" lo borra
+      lentBy: ownership === "borrowed" ? clip(lentBy ?? e.lentBy ?? "", LIMITS.lentBy) || undefined : undefined, // "" lo borra
     }));
   },
 
@@ -416,7 +430,7 @@ export const actions = {
     load();
     const e = snapshot.library[id];
     if (!e || e.synopsisEs === text) return;
-    update({ library: { ...snapshot.library, [id]: { ...e, synopsisEs: text } } });
+    update({ library: { ...snapshot.library, [id]: { ...e, synopsisEs: text && clip(text, LIMITS.synopsis) } } });
   },
 
   setHideSynopsis: (hideSynopsis: boolean) => update({ hideSynopsis }),
@@ -426,9 +440,12 @@ export const actions = {
     editEntry(book, (e) => {
       const custom = { ...e.book.custom };
       const next = { ...e.book };
-      if (patch.title && patch.title !== next.title) next.title = custom.title = patch.title;
-      if (patch.pages && patch.pages !== next.pages) next.pages = custom.pages = patch.pages;
-      if (patch.coverUrl && patch.coverUrl !== next.coverUrl) next.coverUrl = custom.coverUrl = patch.coverUrl;
+      const title = patch.title && clip(patch.title.trim(), LIMITS.title);
+      const pages = validPages(patch.pages);
+      const coverUrl = safeCoverUrl(patch.coverUrl);
+      if (title && title !== next.title) next.title = custom.title = title;
+      if (pages && pages !== next.pages) next.pages = custom.pages = pages;
+      if (coverUrl && coverUrl !== next.coverUrl) next.coverUrl = custom.coverUrl = coverUrl;
       next.custom = Object.keys(custom).length ? custom : undefined;
       const currentPage = e.currentPage && next.pages ? Math.min(e.currentPage, next.pages) : e.currentPage;
       return { ...e, book: next, currentPage };
@@ -447,7 +464,7 @@ export const actions = {
       finishedAt: Date.now(),
     };
     update({
-      library: { ...snapshot.library, [book.id]: { ...entry, rating: rating > 0 ? rating : undefined } },
+      library: { ...snapshot.library, [book.id]: { ...entry, rating: validRating(rating) } },
     });
   },
 
@@ -457,7 +474,7 @@ export const actions = {
     if (!snapshot.library[book.id] && !review.trim()) return;
     editEntry(book, (e) => ({
       ...e,
-      review,
+      review: clip(review, LIMITS.review),
       note: undefined,
       ...(hasSpoilers === undefined ? {} : { hasSpoilers: hasSpoilers || undefined }),
     }));
@@ -471,9 +488,10 @@ export const actions = {
     load();
     const prev = snapshot.library[book.id];
     const base: LibraryEntry = prev ?? { book, status: "reading", favorite: false, addedAt: Date.now() };
+    total = validPages(total);
     const pages = total ?? base.book.pages;
     let target = Math.max(0, Math.floor(page) || 0);
-    if (pages) target = Math.min(target, pages);
+    target = Math.min(target, pages ?? LIMITS.pages);
     // `from` = por dónde venía: esas páginas no cuentan como leídas hoy.
     const before = Math.max(base.currentPage ?? 0, Math.min(from ?? 0, target));
     const entry: LibraryEntry = {
@@ -493,11 +511,11 @@ export const actions = {
   },
 
   addQuote: (book: Book, text: string, page?: number) => {
-    const clean = text.trim();
+    const clean = clip(text.trim(), LIMITS.quote);
     if (!clean) return;
     editEntry(book, (e) => ({
       ...e,
-      quotes: [...(e.quotes ?? []), { id: crypto.randomUUID(), text: clean, page: page && page > 0 ? page : undefined, createdAt: Date.now() }],
+      quotes: [...(e.quotes ?? []), { id: crypto.randomUUID(), text: clean, page: validPages(page), createdAt: Date.now() }],
     }));
   },
 
@@ -505,7 +523,7 @@ export const actions = {
     editEntry(book, (e) => ({ ...e, quotes: (e.quotes ?? []).filter((q) => q.id !== id) })),
 
   addJournalNote: (book: Book, text: string, hasSpoilers?: boolean) => {
-    const clean = text.trim();
+    const clean = clip(text.trim(), LIMITS.note);
     if (!clean) return;
     editEntry(book, (e) => ({
       ...e,
@@ -525,7 +543,7 @@ export const actions = {
     const prev = snapshot.library[book.id];
     if (!prev && !note.trim()) return;
     const entry = prev ?? { book, status: "want" as ReadStatus, favorite: false, addedAt: Date.now() };
-    update({ library: { ...snapshot.library, [book.id]: { ...entry, note } } });
+    update({ library: { ...snapshot.library, [book.id]: { ...entry, note: clip(note, LIMITS.review) } } });
   },
 
   /** Actualiza los datos del libro guardado (título, páginas, portada…) sin tocar su estado. */
@@ -533,7 +551,8 @@ export const actions = {
     load();
     const entry = snapshot.library[id];
     if (!entry) return;
-    const book = { ...entry.book, ...patch, ...entry.book.custom }; // las correcciones del usuario ganan
+    const book = safeBook({ ...entry.book, ...patch, ...entry.book.custom }); // las correcciones del usuario ganan
+    if (book.customSynopsis) book.customSynopsis = clip(book.customSynopsis, LIMITS.synopsis);
     update({ library: { ...snapshot.library, [id]: { ...entry, book } } });
   },
 
@@ -564,7 +583,7 @@ export const actions = {
 
   createList: (name: string): string | null => {
     load();
-    const clean = name.trim();
+    const clean = clip(name.trim(), LIMITS.listName);
     if (!clean) return null;
     const id = crypto.randomUUID();
     update({ lists: [...snapshot.lists, { id, name: clean, bookIds: [] }] });

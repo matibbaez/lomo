@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { animate, motion } from "framer-motion";
@@ -8,10 +8,12 @@ import { Plus, Share2, X } from "lucide-react";
 import ActivityYear from "@/components/ActivityYear";
 import Cover from "@/components/Cover";
 import CoverFan from "@/components/CoverFan";
+import EditProfile from "@/components/EditProfile";
 import SharePanel from "@/components/SharePanel";
 import YearPoster from "@/components/YearPoster";
 import { renderYearCard } from "@/lib/shareCard";
 import { pad2, yearSummary } from "@/lib/stats";
+import { displayTitle } from "@/lib/types";
 
 import { actions, localImportSummary, useShelf, type ImportSummary } from "@/lib/store";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -39,7 +41,10 @@ export default function PerfilPage() {
     setImportState("busy");
     setImportState((await actions.importLocal()) ? "done" : "error");
   };
+  const leaving = useRef(false);
   const signOut = async () => {
+    if (leaving.current) return;
+    leaving.current = true;
     await actions.signOut();
     router.replace("/");
     router.refresh();
@@ -47,7 +52,7 @@ export default function PerfilPage() {
 
   const entries = useMemo(() => Object.values(library), [library]);
   const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  const pickable = entries.filter((e) => fold(`${e.book.title} ${e.book.author}`).includes(fold(favQuery.trim())));
+  const pickable = entries.filter((e) => fold(`${displayTitle(e.book)} ${e.book.author}`).includes(fold(favQuery.trim())));
   const favorites = entries.filter((e) => e.favorite).slice(0, 4);
   const year = new Date().getFullYear();
   const summary = useMemo(() => yearSummary(entries, sessions, year), [entries, sessions, year]);
@@ -60,7 +65,7 @@ export default function PerfilPage() {
         name: name.trim() || undefined,
         count: summary.count,
         pages: summary.pages,
-        top: summary.top.map((e) => ({ ...e.book, rating: e.rating })),
+        top: summary.top.map((e) => ({ ...e.book, title: displayTitle(e.book), rating: e.rating })),
         labels: { eyebrow: t("y_eyebrow"), books: summary.count === 1 ? t("p_book") : t("p_books"), pages: t("y_pages"), top: t("y_top") },
         numLocale: lang === "es" ? "es-AR" : "en-US",
       }),
@@ -75,6 +80,7 @@ export default function PerfilPage() {
       <header>
         <p className="eyebrow">{t("p_profile")}</p>
         <h1 className="mt-2 font-serif text-4xl tracking-[-0.02em] leading-[1.08] md:text-5xl">{name || t("p_reader")}</h1>
+        <EditProfile name={name} goal={yearlyGoal} />
       </header>
 
       {/* Progreso anual */}
@@ -150,7 +156,7 @@ export default function PerfilPage() {
             return (
               <li key={fav?.book.id ?? `empty-${i}`}>
                 {fav ? (
-                  <div className="group"><Cover src={fav.book.coverUrl} alt={fav.book.title} title={fav.book.title} author={fav.book.author} /></div>
+                  <div className="group"><Cover src={fav.book.coverUrl} alt={displayTitle(fav.book)} title={displayTitle(fav.book)} author={fav.book.author} /></div>
                 ) : (
                   <button
                     onClick={() => entries.length && setPicking(true)}
@@ -184,7 +190,7 @@ export default function PerfilPage() {
                     aria-pressed={favorite}
                     className="block w-full transition-transform active:scale-[0.98]"
                   >
-                    <Cover src={book.coverUrl} alt={book.title} title={book.title} author={book.author} selected={favorite} />
+                    <Cover src={book.coverUrl} alt={displayTitle(book)} title={displayTitle(book)} author={book.author} selected={favorite} />
                   </button>
                 </li>
               ))}

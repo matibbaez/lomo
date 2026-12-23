@@ -23,6 +23,7 @@ export default function SharePanel({ open, onClose, build, filename, title }: Pr
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const blob = useRef<Blob | null>(null);
+  const sharing = useRef(false); // un doble toque no abre dos veces la hoja de compartir
   const buildRef = useRef(build);
   buildRef.current = build;
   const [canShare, setCanShare] = useState(false);
@@ -121,7 +122,12 @@ export default function SharePanel({ open, onClose, build, filename, title }: Pr
             </button>
             {canShare && (
               <button
-                onClick={() => blob.current && shareBlob(blob.current, filename, title)}
+                onClick={async () => {
+                  if (!blob.current || sharing.current) return;
+                  sharing.current = true;
+                  await shareBlob(blob.current, filename, title);
+                  sharing.current = false;
+                }}
                 className="flex h-12 flex-1 items-center justify-center gap-2 rounded-[4px] border border-white/15 text-[15px] text-fg transition-[border-color,transform] hover:border-white/30 active:scale-[0.98]"
               >
                 <Share2 strokeWidth={1.5} className="h-4 w-4" />

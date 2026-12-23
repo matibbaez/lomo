@@ -3,6 +3,7 @@
 import { motion, type Variants } from "framer-motion";
 import Cover from "@/components/Cover";
 import type { Book } from "@/lib/types";
+import { displayTitle } from "@/lib/types";
 
 const spring = { type: "spring", stiffness: 260, damping: 24 } as const;
 
@@ -49,7 +50,7 @@ export default function CoverFan({ books }: { books: Book[] }) {
             className="absolute bottom-0 left-1/2 w-[58px] -translate-x-1/2 sm:w-[66px]"
           >
             {b ? (
-              <Cover src={b.coverUrl} alt={b.title} title={b.title} author={b.author} />
+              <Cover src={b.coverUrl} alt={displayTitle(b)} title={displayTitle(b)} author={b.author} />
             ) : (
               <div className="aspect-[2/3] w-full rounded-[3px] border border-dashed border-white/15 bg-white/[0.015]" />
             )}

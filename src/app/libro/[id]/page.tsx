@@ -15,10 +15,19 @@ import FinishedDate from "@/components/FinishedDate";
 import OwnershipPicker from "@/components/OwnershipPicker";
 import SynopsisSection from "@/components/SynopsisSection";
 import Cover from "@/components/Cover";
-import { getBookBySlug, isLatin } from "@/lib/books";
+import { getBookBySlug, isLatin, recallBook } from "@/lib/books";
 import { actions, useShelf } from "@/lib/store";
-import { bookSlug, reviewOf, type Book, type ReadStatus } from "@/lib/types";
+import { displayTitle, bookSlug, reviewOf, type Book, type ReadStatus } from "@/lib/types";
 import { useT, type Key } from "@/lib/i18n";
+
+/** Una URL mal escrita ("%") no puede tirar la pantalla abajo. */
+function safeDecode(s: string) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
 
 const STATUSES: { key: ReadStatus; label: Key }[] = [
   { key: "want", label: "st_want" },
@@ -28,7 +37,7 @@ const STATUSES: { key: ReadStatus; label: Key }[] = [
 
 export default function BookPage() {
   const params = useParams<{ id: string }>();
-  const slug = decodeURIComponent(params.id);
+  const slug = safeDecode(params.id);
   const router = useRouter();
   const { library, lists } = useShelf();
   const { t, lang } = useT();
@@ -36,6 +45,7 @@ export default function BookPage() {
   const entry = Object.values(library).find((e) => bookSlug(e.book.id) === slug);
   const [fetched, setFetched] = useState<Book | null>(null);
   const [missing, setMissing] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [descNonce, setDescNonce] = useState(0);
   const [sharing, setSharing] = useState(false);
@@ -45,13 +55,15 @@ export default function BookPage() {
 
   useEffect(() => {
     if (entry) return;
+    const hit = recallBook(slug);
+    if (hit) return setFetched(hit);
     const ctrl = new AbortController();
     getBookBySlug(slug, lang, ctrl.signal)
       .then((b) => (b ? setFetched(b) : setMissing(true)))
       .catch((e) => e.name !== "AbortError" && setMissing(true));
     return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, !!entry]);
+  }, [slug, !!entry, attempt]);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -93,10 +105,12 @@ export default function BookPage() {
   if (!book) {
     if (!missing) {
       return (
-        <div aria-busy aria-label={t("loading")} className="mt-14 grid gap-10 md:grid-cols-[260px_minmax(0,1fr)] md:gap-14">
+        <div aria-busy className="mt-14 grid gap-10 md:grid-cols-[260px_minmax(0,1fr)] md:gap-14">
           <div className="mx-auto w-44 md:w-full">
-            <div className="shimmer flex aspect-[2/3] items-center justify-center rounded-[3px]">
-              <Spinner size={22} className="text-muted/70" />
+            {/* El mismo loader que "Compartir resumen" */}
+            <div className="shimmer flex aspect-[2/3] flex-col items-center justify-center gap-3 rounded-[3px] text-sm text-muted">
+              <Spinner size={22} />
+              {t("loading")}
             </div>
           </div>
           <div className="space-y-4">
@@ -111,9 +125,21 @@ export default function BookPage() {
     return (
       <div className="py-24 text-center">
         <p className="font-serif text-2xl">{t("b_notfound")}</p>
-        <button onClick={() => router.back()} className="mt-4 text-sm text-muted underline underline-offset-4 hover:text-fg">
-          {t("back")}
-        </button>
+        <p className="mx-auto mt-2 max-w-sm text-sm text-muted">{t("conn_error")}</p>
+        <div className="mt-5 flex justify-center gap-6 text-sm">
+          <button
+            onClick={() => {
+              setMissing(false);
+              setAttempt((n) => n + 1);
+            }}
+            className="text-fg underline decoration-white/25 underline-offset-4 hover:decoration-fg"
+          >
+            {t("retry")}
+          </button>
+          <button onClick={() => router.back()} className="text-muted underline underline-offset-4 hover:text-fg">
+            {t("back")}
+          </button>
+        </div>
       </div>
     );
   }
@@ -148,7 +174,7 @@ export default function BookPage() {
           filename={t("b_file")}
           build={() =>
             renderBookCard({
-              title: book.title,
+              title: displayTitle(book),
               author: book.author,
               coverUrl: cover,
               rating: entry?.rating,
@@ -160,11 +186,11 @@ export default function BookPage() {
 
         <div className="mt-4 grid gap-10 md:grid-cols-[260px_minmax(0,1fr)] md:gap-14 lg:grid-cols-[300px_minmax(0,1fr)]">
           <div className="mx-auto w-44 md:sticky md:top-24 md:mx-0 md:w-full md:self-start">
-            <Cover src={cover} alt={book.title} title={book.title} author={book.author} depth="deep" />
+            <Cover src={cover} alt={displayTitle(book)} title={displayTitle(book)} author={book.author} depth="deep" />
           </div>
 
           <div className="min-w-0 max-w-2xl">
-            <h1 className="font-serif text-4xl tracking-[-0.02em] leading-[1.08] md:text-5xl">{book.title}</h1>
+            <h1 className="font-serif text-4xl tracking-[-0.02em] leading-[1.08] md:text-5xl">{displayTitle(book)}</h1>
             <p className="mt-3 text-lg text-muted">{book.author}</p>
             <p className="mt-1 text-sm text-muted">
               {[book.year, book.pages ? t("b_pages", { n: book.pages }) : null].filter(Boolean).join(" · ")}

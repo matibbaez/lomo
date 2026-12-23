@@ -9,12 +9,13 @@ import { coverOptions } from "@/lib/books";
 import { useT } from "@/lib/i18n";
 import { actions } from "@/lib/store";
 import type { Book } from "@/lib/types";
+import { LIMITS, safeCoverUrl } from "@/lib/validate";
 
 const field = "bare-input w-full border-0 border-b border-white/15 bg-transparent py-2 focus:border-fg/60";
 
 /** Corregir título, páginas y tapa de la edición que tenés (inline, sin modal). */
 export default function EditEdition({ book }: { book: Book }) {
-  const { t } = useT();
+  const { t, lang } = useT();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [pages, setPages] = useState("");
@@ -30,7 +31,7 @@ export default function EditEdition({ book }: { book: Book }) {
     setPicked(undefined);
     setOptions(undefined);
     const ctrl = new AbortController();
-    coverOptions(book, ctrl.signal)
+    coverOptions(book, lang, ctrl.signal)
       .then((list) => !ctrl.signal.aborted && setOptions(list))
       .catch(() => setOptions([]));
     return () => ctrl.abort();
@@ -43,7 +44,7 @@ export default function EditEdition({ book }: { book: Book }) {
     actions.editBook(book, {
       title: title.trim() || undefined,
       pages: parseInt(pages, 10) || undefined,
-      coverUrl: /^https:\/\//.test(typed) ? typed : picked,
+      coverUrl: safeCoverUrl(typed) ?? picked,
     });
     setOpen(false);
   };
@@ -63,7 +64,7 @@ export default function EditEdition({ book }: { book: Book }) {
         <form onSubmit={save} className="max-w-md space-y-5 pt-5">
           <label className="flex flex-col items-start gap-1">
             <span className="eyebrow">{t("ed_title")}</span>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} className={`${field} font-serif text-lg`} />
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={LIMITS.title} className={`${field} font-serif text-lg`} />
           </label>
           <label className="flex flex-col items-start gap-1">
             <span className="eyebrow">{t("ed_pages")}</span>
@@ -94,7 +95,7 @@ export default function EditEdition({ book }: { book: Book }) {
                 ))}
               </ul>
             )}
-            <input value={url} onChange={(e) => setUrl(e.target.value)} type="url" placeholder={t("ed_url")} aria-label={t("ed_url")} className={`${field} mt-3 text-sm placeholder:text-muted/50`} />
+            <input value={url} onChange={(e) => setUrl(e.target.value)} type="url" maxLength={LIMITS.url} placeholder={t("ed_url")} aria-label={t("ed_url")} className={`${field} mt-3 text-sm placeholder:text-muted/50`} />
           </div>
           <div className="flex gap-5 text-sm">
             <button type="submit" className="text-accent transition-transform active:scale-[0.98]">

@@ -1,4 +1,5 @@
-import { cleanTitle, type Book, type Lang } from "./types";
+import { bookSlug, cleanTitle, type Book, type Lang } from "./types";
+import { LIMITS } from "./validate";
 
 /* ---------- Red: timeout + reintentos ---------- */
 
@@ -49,34 +50,46 @@ type OLDoc = {
   cover_i?: number;
   isbn?: string[];
   number_of_pages_median?: number;
+  edition_count?: number;
+  /** La edición que mejor coincide, priorizando el idioma pedido con `lang=`. */
+  editions?: { docs?: { title?: string; language?: string[]; cover_i?: number }[] };
 };
 
-const OL_FIELDS = "key,title,author_name,first_publish_year,cover_i,isbn,number_of_pages_median";
+const OL_FIELDS =
+  "key,title,author_name,first_publish_year,cover_i,isbn,number_of_pages_median,edition_count,editions,editions.title,editions.language,editions.cover_i";
+const LANG3: Record<Lang, string> = { es: "spa", en: "eng" };
 
-function mapDoc(d: OLDoc): Book | null {
+/** Cantidad de ediciones de cada obra: sirve para ordenar, no se guarda con el libro. */
+const editionCount = new Map<string, number>();
+
+function mapDoc(d: OLDoc, lang: Lang): Book | null {
   if (!d.title) return null;
+  const ed = d.editions?.docs?.[0];
+  const local = ed?.language?.includes(LANG3[lang]) ? ed : undefined;
+  const coverId = local?.cover_i ?? d.cover_i; // tapa en tu idioma; si no hay, la de la obra original
+  editionCount.set(d.key, d.edition_count ?? 0);
   return {
     id: d.key,
-    title: cleanTitle(d.title),
+    title: cleanTitle(local?.title || d.title).replace(/[\s.]*--\s*$/, ""),
     author: d.author_name?.[0] ?? "Autor desconocido",
     year: d.first_publish_year,
-    coverUrl: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg` : undefined,
+    coverUrl: coverId && coverId > 0 ? `https://covers.openlibrary.org/b/id/${coverId}-M.jpg` : undefined,
     isbn: d.isbn?.[0],
     pages: d.number_of_pages_median,
   };
 }
 
-async function olSearch(query: string, limit: number, signal?: AbortSignal): Promise<Book[]> {
-  const make = (q: string) =>
-    `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=${limit}&fields=${OL_FIELDS}`;
-  let res = await fetchRetry(make(query), signal, { timeout: 12000, retries: 2 });
+async function olSearch(query: string, lang: Lang, limit: number, signal?: AbortSignal, param: "q" | "title" = "q"): Promise<Book[]> {
+  const make = (p: string, q: string) =>
+    `https://openlibrary.org/search.json?${p}=${encodeURIComponent(q)}&limit=${limit}&lang=${lang}&fields=${OL_FIELDS}`;
+  let res = await fetchRetry(make(param, query), signal, { timeout: 12000, retries: 1 });
   // 422: consultas muy cortas o de puras stopwords ("it"). Se reintenta acotando al título.
-  if (res.status === 422) res = await fetchRetry(make(`title:"${query.replace(/"/g, "")}"`), signal, { timeout: 12000, retries: 2 });
+  if (res.status === 422) res = await fetchRetry(make("q", `title:"${query.replace(/["*]/g, "")}"`), signal, { timeout: 12000, retries: 1 });
   if (!res.ok) throw new Error("Open Library no respondió");
   const data = (await res.json()) as { docs: OLDoc[] };
   const seen = new Set<string>();
   return data.docs
-    .map(mapDoc)
+    .map((d) => mapDoc(d, lang))
     .filter((b): b is Book => b !== null)
     .filter((b) => !seen.has(b.id) && !!seen.add(b.id)); // Open Library repite works
 }
@@ -170,11 +183,15 @@ export function googleCover(title: string, author?: string): Promise<string | un
       try {
         const q = `intitle:${title}${author && author !== "Autor desconocido" ? `+inauthor:${author}` : ""}`;
         const url = `${GB}?q=${encodeURIComponent(q).replace(/%2B/g, "+")}&maxResults=3&fields=items(volumeInfo/imageLinks)`;
-        const data = await gbJson<{ items?: { volumeInfo?: { imageLinks?: { thumbnail?: string; smallThumbnail?: string } } }[] }>(url);
-        for (const it of data?.items ?? []) {
-          const l = it.volumeInfo?.imageLinks;
-          const link = httpsThumb(l?.thumbnail ?? l?.smallThumbnail);
-          if (link) return link;
+        // Primero una edición en castellano; si no hay, cualquiera (la original).
+        for (const restrict of ["&langRestrict=es", ""]) {
+          const data = await gbJson<{ items?: { volumeInfo?: { imageLinks?: { thumbnail?: string; smallThumbnail?: string } } }[] }>(url + restrict);
+          if (!data) break; // sin cuota: no insistimos
+          for (const it of data.items ?? []) {
+            const l = it.volumeInfo?.imageLinks;
+            const link = httpsThumb(l?.thumbnail ?? l?.smallThumbnail);
+            if (link) return link;
+          }
         }
       } catch {
         /* sin red o cuota agotada */
@@ -304,8 +321,57 @@ function scoreBook(b: Book): number {
   if (b.description) n += 3;
   if (b.pages && b.year && b.year > 1400 && b.year <= new Date().getFullYear() + 1) n += 2;
   if (JUNK_TITLE.test(b.title)) n -= 10;
-  return n;
+  return n + Math.min(8, Math.log2((editionCount.get(b.id) ?? 0) + 1));
 }
+
+/* ---------- Coincidencia y orden ---------- */
+
+/** Minúsculas, sin tildes ni puntuación. */
+export const fold = (s: string) =>
+  stripAccents(s.toLowerCase())
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/** Cada palabra de la consulta es el comienzo de alguna palabra del texto. */
+const hasAllTokens = (text: string, query: string) => {
+  const words = text.split(" ");
+  return query.split(" ").every((t) => words.some((w) => w.startsWith(t)));
+};
+
+/** 0 = no coincide. Título exacto > empieza igual > contiene las palabras > coincide con el autor. */
+export function matchScore(book: Pick<Book, "title" | "author">, query: string): number {
+  const q = fold(query);
+  if (!q) return 0;
+  const title = fold(book.title);
+  const variants = [title, title.replace(LEADING_ARTICLE, "")];
+  if (variants.includes(q)) return 200;
+  if (variants.some((t) => t.startsWith(q))) return 120;
+  if (hasAllTokens(title, q)) return 80;
+  return hasAllTokens(`${title} ${fold(book.author)}`, q) ? 50 : 0;
+}
+
+/** ¿La misma obra con otro id (otra edición u otro servicio)? */
+export const sameWork = (a: Book, b: Book) => workKey(a.title) === workKey(b.title) && sameAuthor(a.author, b.author);
+
+/** Coincidencia primero; a igualdad, las obras con más ediciones y datos. */
+function rank(books: Book[], query: string): Book[] {
+  const score = (b: Book) =>
+    matchScore(b, query) +
+    (b.coverUrl ? 10 : 0) +
+    Math.min(30, Math.log2((editionCount.get(b.id) ?? 0) + 1) * 6) +
+    (hasKnownLatinAuthor(b) ? 3 : 0) +
+    (b.pages ? 3 : 0) +
+    (b.description ? 3 : 0) +
+    (b.year ? 2 : 0) -
+    (JUNK_TITLE.test(b.title) ? 40 : 0);
+  // El comodín trae ruido: si algo coincide de verdad, lo que no coincide en nada se descarta.
+  const matching = books.filter((b) => matchScore(b, query) > 0);
+  return (matching.length ? matching : books).map((b) => ({ b, s: score(b) })).sort((x, y) => y.s - x.s).map((x) => x.b);
+}
+
+/** Lo último que se vio en resultados: la ficha abre al instante y no depende de otra consulta. */
+const seenBooks = new Map<string, Book>();
+export const recallBook = (slug: string) => seenBooks.get(slug);
 
 /**
  * Colapsa ediciones repetidas en un único resultado por obra: agrupa por título normalizado
@@ -351,37 +417,31 @@ export function dedupeSearchResults(books: Book[]): Book[] {
 
 /* ---------- API pública ---------- */
 
-/** Google Books primero (títulos y sinopsis en el idioma activo); Open Library de respaldo. */
+/** Google Books y Open Library en paralelo; se unen, se colapsan ediciones y se ordenan por coincidencia. */
 export async function searchBooks(query: string, lang: Lang, signal?: AbortSignal, limit = 24): Promise<Book[]> {
-  return dedupeSearchResults(await searchRaw(query, lang, signal, limit));
-}
-
-async function searchRaw(query: string, lang: Lang, signal: AbortSignal | undefined, limit: number): Promise<Book[]> {
-  const q = query.trim();
-  try {
-    const results = await gbSearch(q, lang, limit, signal);
-    if (results.length) return fixTitles(results, lang, q, signal);
-  } catch (e) {
-    if ((e as Error).name === "AbortError") throw e;
-  }
-  try {
-    return await fixTitles(await olSearch(q, limit, signal), lang, q, signal);
-  } catch (e) {
-    if ((e as Error).name === "AbortError") throw e;
-    // Último recurso: Google Books sin filtro de idioma (cubre búsquedas como "it").
-    const url = `${GB}?q=${encodeURIComponent(q)}&printType=books&maxResults=${Math.min(limit, 40)}`;
-    const data = await gbJson<{ items?: GVolume[] }>(url, signal);
-    if (!data) throw e;
-    const out = (data.items ?? []).map(mapVolume).filter((b): b is Book => b !== null);
-    return fixTitles(out, lang, q, signal);
-  }
+  const q = query.trim().slice(0, LIMITS.search);
+  // La última palabra suele estar a medio escribir: "historias de crono" → "crono*".
+  const prefix = /\p{L}{3,}$/u.test(q) ? `${q}*` : q;
+  const settled = await Promise.allSettled([
+    olSearch(prefix, lang, limit, signal, "title"),
+    olSearch(prefix, lang, limit, signal),
+    gbSearch(q, lang, limit, signal),
+  ]);
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+  let found = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+  if (!found.length && settled.slice(0, 2).every((r) => r.status === "rejected")) throw new Error("sin respuesta");
+  const seenIds = new Set<string>();
+  found = found.filter((b) => !seenIds.has(b.id) && !!seenIds.add(b.id));
+  const results = await fixTitles(rank(dedupeSearchResults(found), q).slice(0, limit), lang, q, signal);
+  for (const book of results) seenBooks.set(bookSlug(book.id), book);
+  return results;
 }
 
 /** Busca por ISBN en Open Library y, si no está, en Google Books. */
 export async function findByIsbn(isbn: string, signal?: AbortSignal): Promise<Book | null> {
   const clean = isbn.replace(/[^0-9Xx]/g, "");
   try {
-    const [first] = await olSearch(`isbn:${clean}`, 1, signal);
+    const [first] = await olSearch(`isbn:${clean}`, "es", 1, signal);
     if (first) {
       const book = { ...first, isbn: clean };
       if (!book.coverUrl) book.coverUrl = `https://covers.openlibrary.org/b/isbn/${clean}-M.jpg?default=false`;
@@ -408,7 +468,7 @@ export async function getBookBySlug(slug: string, lang: Lang, signal?: AbortSign
     const v = await gbJson<GVolume>(`${GB}/${slug.slice(2)}`, signal);
     return v ? mapVolume(v) : null;
   }
-  const [book] = await olSearch(`key:/works/${slug}`, 1, signal);
+  const [book] = await olSearch(`key:/works/${slug}`, lang, 1, signal);
   if (!book) return null;
   return { ...book, title: await latinTitle(book, lang, undefined, signal) };
 }
@@ -434,32 +494,41 @@ export function cleanSynopsis(text: string): string {
     .trim();
 }
 
-/** Tapas alternativas para elegir a mano (ediciones de Open Library y Google Books). */
-export async function coverOptions(book: Book, signal?: AbortSignal): Promise<string[]> {
+/** Tapas alternativas para elegir a mano: primero en tu idioma (castellano), después el original. */
+export async function coverOptions(book: Book, lang: Lang, signal?: AbortSignal): Promise<string[]> {
+  type Edition = { covers?: number[]; publish_date?: string; languages?: { key: string }[] };
   const fromOl = async () => {
-    if (!book.id.startsWith("/works/")) return [];
+    if (!book.id.startsWith("/works/")) return { local: [] as string[], rest: [] as string[] };
     try {
-      const res = await fetch(`https://openlibrary.org${book.id}/editions.json?limit=50`, { signal });
-      if (!res.ok) return [];
-      const entries = ((await res.json()).entries ?? []) as { covers?: number[]; languages?: { key: string }[] }[];
-      const spa = (e: (typeof entries)[number]) => (e.languages?.some((l) => l.key === "/languages/spa") ? 0 : 1);
-      return entries
-        .sort((a, b) => spa(a) - spa(b))
-        .flatMap((e) => (e.covers?.[0] && e.covers[0] > 0 ? [`https://covers.openlibrary.org/b/id/${e.covers[0]}-M.jpg`] : []));
+      const res = await fetch(`https://openlibrary.org${book.id}/editions.json?limit=100`, { signal });
+      if (!res.ok) return { local: [], rest: [] };
+      const entries = ((await res.json()).entries ?? []) as Edition[];
+      // Idioma original ≈ el de la edición fechada más antigua.
+      const year = (e: Edition) => Number(e.publish_date?.match(/\d{4}/)?.[0] ?? 9999);
+      const original = entries.filter((e) => e.languages?.length).sort((a, b) => year(a) - year(b))[0]?.languages?.[0].key;
+      const has = (e: Edition, key?: string) => !!e.languages?.some((l) => l.key === key);
+      const tier = (e: Edition) => (has(e, LANG_KEY[lang]) ? 0 : has(e, original) ? 1 : 2);
+      const url = (e: Edition) =>
+        e.covers?.[0] && e.covers[0] > 0 ? [`https://covers.openlibrary.org/b/id/${e.covers[0]}-M.jpg`] : [];
+      const sorted = [...entries].sort((a, b) => tier(a) - tier(b));
+      return {
+        local: sorted.filter((e) => tier(e) === 0).flatMap(url),
+        rest: sorted.filter((e) => tier(e) > 0).flatMap(url),
+      };
     } catch {
-      return [];
+      return { local: [], rest: [] };
     }
   };
-  const fromGoogle = async () => {
+  const fromGoogle = async (restrict: string) => {
     const q = encodeURIComponent(`intitle:${book.title}+inauthor:${book.author}`).replace(/%2B/g, "+");
     const data = await gbJson<{ items?: { volumeInfo?: { imageLinks?: { thumbnail?: string } } }[] }>(
-      `${GB}?q=${q}&maxResults=12&fields=items(volumeInfo/imageLinks)`,
+      `${GB}?q=${q}${restrict}&maxResults=12&fields=items(volumeInfo/imageLinks)`,
       signal,
     ).catch(() => null);
     return (data?.items ?? []).map((i) => httpsThumb(i.volumeInfo?.imageLinks?.thumbnail)).filter((u): u is string => !!u);
   };
-  const [ol, gb] = await Promise.all([fromOl(), fromGoogle()]);
-  return [...new Set([...ol.slice(0, 12), ...gb])].slice(0, 18);
+  const [ol, gbLocal, gbAny] = await Promise.all([fromOl(), fromGoogle(`&langRestrict=${lang}`), fromGoogle("")]);
+  return [...new Set([...ol.local.slice(0, 12), ...gbLocal, ...ol.rest.slice(0, 8), ...gbAny])].slice(0, 18);
 }
 
 export type Description = { text: string; /** true si ya está en el idioma activo */ native: boolean };

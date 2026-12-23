@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ScanLine } from "lucide-react";
+import { ScanLine } from "lucide-react";
 import Cover from "@/components/Cover";
 import { findByIsbn } from "@/lib/books";
-import { actions, useShelf } from "@/lib/store";
-import { bookHref, type Book } from "@/lib/types";
+import ShelfButtons from "./ShelfButtons";
+import { useShelf } from "@/lib/store";
+import { bookHref, displayTitle, type Book } from "@/lib/types";
 import { useT } from "@/lib/i18n";
 
 type Phase = "idle" | "scanning" | "looking" | "found" | "notfound" | "denied" | "error";
@@ -101,7 +102,6 @@ export default function Scanner({ onText }: { onText: () => void }) {
     };
   }, [runKey]);
 
-  const status = book ? library[book.id]?.status : undefined;
   const viewing = phase === "scanning" || phase === "looking";
 
   return (
@@ -138,18 +138,15 @@ export default function Scanner({ onText }: { onText: () => void }) {
       {phase === "found" && book && (
         <div className="flex flex-col items-center sm:flex-row sm:items-start sm:gap-8">
           <div className="w-40 shrink-0 sm:w-44">
-            <Cover src={book.coverUrl} alt={book.title} title={book.title} author={book.author} />
+            <Cover src={book.coverUrl} alt={displayTitle(book)} title={displayTitle(book)} author={book.author} />
           </div>
           <div className="mt-6 w-full min-w-0 sm:mt-0">
-            <p className="font-serif text-3xl leading-tight">{book.title}</p>
+            <p className="font-serif text-3xl leading-tight">{displayTitle(book)}</p>
             <p className="mt-1 text-muted">
               {book.author}
               {book.year ? ` · ${book.year}` : ""}
             </p>
-            <div className="mt-6 grid grid-cols-2 gap-3">
-              <BigButton active={status === "want"} label={t("st_want")} onClick={() => actions.setStatus(book, "want")} />
-              <BigButton active={status === "read"} label={t("st_read")} onClick={() => actions.setStatus(book, "read")} />
-            </div>
+            <ShelfButtons big book={book} entry={library[book.id]} t={t} />
             <div className="mt-5 flex items-center gap-6 text-sm">
               <Link href={bookHref(book.id)} className="text-muted underline decoration-white/25 underline-offset-4 hover:text-fg">
                 {t("sc_sheet")}
@@ -201,17 +198,3 @@ export default function Scanner({ onText }: { onText: () => void }) {
   );
 }
 
-function BigButton({ active, label, onClick }: { active: boolean; label: string; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      aria-pressed={active}
-      className={`flex h-14 items-center justify-center gap-2 rounded-[4px] border text-[15px] transition-[color,border-color,background-color,transform] active:scale-[0.98] ${
-        active ? "border-accent text-accent" : "border-white/15 text-fg hover:border-white/30"
-      }`}
-    >
-      {active ? <Check strokeWidth={1.5} className="h-4 w-4" /> : <span aria-hidden>+</span>}
-      {label}
-    </button>
-  );
-}

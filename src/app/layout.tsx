@@ -16,17 +16,31 @@ const geist = Geist({
   display: "swap",
 });
 
+/** Base para las URLs absolutas de la vista previa (WhatsApp, X, Instagram). En Vercel sale sola. */
+const SITE_URL =
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000");
+
+const DESCRIPTION = "Tu biblioteca, sin ruido. Registrá lo que leés, lo que querés leer y lo que ya terminaste.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: "Lomo",
-  description: "Tu biblioteca, sin ruido.",
+  description: DESCRIPTION,
   manifest: "/manifest.json",
   applicationName: "Lomo",
   openGraph: {
     title: "Lomo",
-    description: "Tu biblioteca, sin ruido.",
+    description: DESCRIPTION,
+    url: "/",
     siteName: "Lomo",
     type: "website",
     locale: "es_AR",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Lomo",
+    description: DESCRIPTION,
   },
   appleWebApp: {
     capable: true,

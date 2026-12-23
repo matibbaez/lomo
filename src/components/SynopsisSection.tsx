@@ -7,6 +7,7 @@ import { cleanSynopsis, getDescription, translateToSpanish, type Description } f
 import { useT } from "@/lib/i18n";
 import { actions, useShelf } from "@/lib/store";
 import type { Book, LibraryEntry } from "@/lib/types";
+import { LIMITS } from "@/lib/validate";
 
 const trKey = (id: string) => `shelf:tr:${id}`;
 const link = "text-sm text-muted underline decoration-white/25 underline-offset-4 transition-colors hover:text-fg";
@@ -46,7 +47,7 @@ export default function SynopsisSection({ book, entry }: { book: Book; entry?: L
       setFound(null);
       ctrl.abort();
     }, 8000);
-    getDescription(book, lang, ctrl.signal).then((d) => {
+    getDescription(book, lang, ctrl.signal).catch(() => undefined).then((d) => {
       clearTimeout(cap);
       if (ctrl.signal.aborted) return;
       setFound(d ?? null);
@@ -119,6 +120,7 @@ export default function SynopsisSection({ book, entry }: { book: Book; entry?: L
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 rows={5}
+                maxLength={LIMITS.synopsis}
                 placeholder={t("b_synopsis_ph")}
                 className="bare-input w-full resize-y border-0 border-l border-white/20 bg-transparent py-1 pl-4 leading-relaxed placeholder:text-muted/50"
               />

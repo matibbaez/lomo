@@ -5,6 +5,7 @@ import Logo from "@/components/Logo";
 import { useT } from "@/lib/i18n";
 import { fmtNum, pad2 } from "@/lib/stats";
 import type { Book } from "@/lib/types";
+import { displayTitle } from "@/lib/types";
 
 export type PosterItem = { book: Book; rating?: number };
 
@@ -53,7 +54,7 @@ export default function YearPoster({ year, count, pages, best, top, tilt = 0, cl
         {best && (
           <div className="w-[88px] shrink-0 md:w-[112px]">
             <div className="-rotate-3">
-              <Cover src={best.book.coverUrl} alt={best.book.title} title={best.book.title} author={best.book.author} />
+              <Cover src={best.book.coverUrl} alt={displayTitle(best.book)} title={displayTitle(best.book)} author={best.book.author} />
             </div>
           </div>
         )}
@@ -62,7 +63,7 @@ export default function YearPoster({ year, count, pages, best, top, tilt = 0, cl
       {best && (
         <div className="mt-6">
           <span className="tag tag-accent">{t("y_best")}</span>
-          <p className="mt-3 font-serif text-xl leading-[1.15] tracking-[-0.01em]">{best.book.title}</p>
+          <p className="mt-3 font-serif text-xl leading-[1.15] tracking-[-0.01em]">{displayTitle(best.book)}</p>
           <p className="mt-0.5 text-sm text-muted">
             {best.book.author}
             {best.rating ? <span className="ml-2 tabular-nums text-accent">{String(best.rating).replace(".", ",")}</span> : null}
@@ -75,7 +76,7 @@ export default function YearPoster({ year, count, pages, best, top, tilt = 0, cl
           {list.map((it, i) => (
             <li key={it.book.id} className="flex items-baseline gap-4 border-b border-white/[0.06] py-3">
               <span className="font-serif text-sm tabular-nums text-muted">{pad2(i + 1)}</span>
-              <span className="min-w-0 flex-1 truncate font-serif text-[17px]">{it.book.title}</span>
+              <span className="min-w-0 flex-1 truncate font-serif text-[17px]">{displayTitle(it.book)}</span>
               <span className="hidden truncate text-xs text-muted sm:block sm:max-w-[40%]">{it.book.author}</span>
             </li>
           ))}

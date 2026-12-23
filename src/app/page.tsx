@@ -9,7 +9,7 @@ import Landing from "@/components/Landing";
 import { useShelf } from "@/lib/store";
 import { useT, type Key } from "@/lib/i18n";
 import { MOCK_LIBRARY } from "@/lib/mock";
-import { bookHref, type ReadStatus } from "@/lib/types";
+import { displayTitle, bookHref, type ReadStatus } from "@/lib/types";
 
 const TABS: { key: ReadStatus; label: Key }[] = [
   { key: "reading", label: "tab_reading" },
@@ -178,7 +178,7 @@ function ShelfPage() {
             const inner = (
               <>
                 <div className="relative">
-                  <Cover src={book.coverUrl} alt={book.title} title={book.title} author={book.author} />
+                  <Cover src={book.coverUrl} alt={displayTitle(book)} title={displayTitle(book)} author={book.author} />
                   {pct !== null && (
                     <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden rounded-b-[3px] bg-black/50">
                       <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
@@ -186,7 +186,7 @@ function ShelfPage() {
                   )}
                 </div>
                 <p className="mt-2.5 flex items-start gap-2 font-serif text-[15px] leading-snug">
-                  <span className="line-clamp-2 min-w-0 flex-1 break-words">{book.title}</span>
+                  <span className="line-clamp-2 min-w-0 flex-1 break-words">{displayTitle(book)}</span>
                   {pct !== null && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{pct}%</span>}
                 </p>
                 <p className="mt-0.5 truncate text-xs text-muted">{book.author}</p>

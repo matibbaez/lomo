@@ -97,6 +97,12 @@ export type ShelfState = {
   lang: Lang;
 };
 
+/**
+ * El único título que se muestra: el que corregiste vos si existe, si no el de la ficha.
+ * Toda pantalla y tarjeta pasa por acá.
+ */
+export const displayTitle = (b: Book) => b.custom?.title?.trim() || b.title;
+
 /** "/works/OL123W" -> "OL123W" (las claves con "/" no sirven en una URL). */
 export const bookSlug = (id: string) => id.replace(/^\/works\//, "");
 export const bookHref = (id: string) => `/libro/${encodeURIComponent(bookSlug(id))}`;

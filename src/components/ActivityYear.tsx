@@ -7,7 +7,7 @@ import Cover from "@/components/Cover";
 import { activityLevel, isDated, pad2, readingStats, type DayActivity } from "@/lib/stats";
 import { useShelf } from "@/lib/store";
 import { useT } from "@/lib/i18n";
-import { bookHref, dayKey } from "@/lib/types";
+import { displayTitle, bookHref, dayKey } from "@/lib/types";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const WEEKDAYS = { es: ["L", "M", "M", "J", "V", "S", "D"], en: ["M", "T", "W", "T", "F", "S", "S"] };
@@ -46,8 +46,8 @@ export default function ActivityYear() {
   const describe = (d?: DayActivity) => {
     const parts: string[] = [];
     if (d && d.pages > 0) parts.push(t("ac_pages_n", { n: d.pages }));
-    if (d?.finished.length) parts.push(`${t("ac_finished")} ${d.finished.map((e) => e.book.title).join(", ")}`);
-    else if (d?.books.length) parts.push(d.books.map((b) => b.title).join(", "));
+    if (d?.finished.length) parts.push(`${t("ac_finished")} ${d.finished.map((e) => displayTitle(e.book)).join(", ")}`);
+    else if (d?.books.length) parts.push(d.books.map(displayTitle).join(", "));
     return parts.length ? parts.join(" · ") : t("ac_none");
   };
 
@@ -258,7 +258,7 @@ export default function ActivityYear() {
             {monthBooks.map(({ book, finishedAt, addedAt }) => (
               <li key={book.id} className="min-w-0">
                 <Link href={bookHref(book.id)} className="group block">
-                  <Cover src={book.coverUrl} alt={book.title} title={book.title} author={book.author} />
+                  <Cover src={book.coverUrl} alt={displayTitle(book)} title={displayTitle(book)} author={book.author} />
                   <p className="mt-1.5 text-[11px] uppercase tracking-[0.08em] tabular-nums text-muted">
                     {new Date(finishedAt ?? addedAt).toLocaleDateString(locale, { day: "numeric", month: "short" }).replace(".", "")}
                   </p>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen } from "lucide-react";
 import { googleCover } from "@/lib/books";
+import { safeCoverUrl } from "@/lib/validate";
 
 type Props = {
   src?: string;
@@ -30,7 +31,8 @@ const broken = new Set<string>();
  * tipográfica (y si la imagen aparece después, entra con fade). Si falla, prueba Google Books.
  */
 export default function Cover(props: Props) {
-  return <CoverImage key={props.src ?? "sin-portada"} {...props} />;
+  const src = safeCoverUrl(props.src);
+  return <CoverImage key={src ?? "sin-portada"} {...props} src={src} />;
 }
 
 function CoverImage({ src, alt, title, author, selected, depth = "base", className = "" }: Props) {

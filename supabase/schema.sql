@@ -105,6 +105,43 @@ create index if not exists book_notes_user_idx   on public.book_journal_notes (u
 create index if not exists lists_user_idx        on public.lists (user_id);
 create index if not exists reading_sessions_user_idx on public.reading_sessions (user_id, date);
 
+-- ───────────────────────── Límites y validación ─────────────────────────
+-- La app no tiene API propia: el "servidor" que valida es la base. Mismos números que
+-- src/lib/validate.ts. NOT VALID = no revisa (ni borra) filas que ya existían; se aplica
+-- a lo que se inserte o edite de acá en adelante.
+
+do $$
+declare c record;
+begin
+  for c in select * from (values
+    ('profiles',           'profiles_name_len',       'char_length(name) <= 80'),
+    ('profiles',           'profiles_goal_max',       'yearly_goal between 1 and 365'),
+    ('books',              'books_id_len',            'char_length(id) between 1 and 200'),
+    ('books',              'books_title_len',         'char_length(title) between 1 and 500'),
+    ('books',              'books_author_len',        'char_length(author) <= 300'),
+    ('books',              'books_pages_range',       'pages is null or pages between 1 and 100000'),
+    ('books',              'books_description_len',   'description is null or char_length(description) <= 20000'),
+    ('books',              'books_isbn_len',          'isbn is null or char_length(isbn) <= 20'),
+    ('books',              'books_cover_url_safe',    'cover_url is null or (char_length(cover_url) <= 2000 and cover_url ~* ''^(https?://|/covers/)'')'),
+    ('user_books',         'user_books_rating_step',  'rating is null or rating * 2 = floor(rating * 2)'),
+    ('user_books',         'user_books_text_len',     'coalesce(char_length(review), 0) <= 20000 and coalesce(char_length(note), 0) <= 20000 and coalesce(char_length(custom_synopsis), 0) <= 20000 and coalesce(char_length(synopsis_es), 0) <= 20000'),
+    ('user_books',         'user_books_short_len',    'coalesce(char_length(lent_by), 0) <= 80 and coalesce(char_length(custom_title), 0) <= 500'),
+    ('user_books',         'user_books_custom_pages', 'custom_pages is null or custom_pages <= 100000'),
+    ('user_books',         'user_books_current_page', 'current_page is null or current_page <= 100000'),
+    ('user_books',         'user_books_cover_safe',   'custom_cover_url is null or (char_length(custom_cover_url) <= 2000 and custom_cover_url ~* ''^(https?://|/covers/)'')'),
+    ('book_quotes',        'book_quotes_text_len',    'char_length(text) between 1 and 5000'),
+    ('book_quotes',        'book_quotes_page_range',  'page is null or page between 1 and 100000'),
+    ('book_journal_notes', 'book_notes_text_len',     'char_length(text) between 1 and 5000'),
+    ('lists',              'lists_name_len',          'char_length(name) between 1 and 80'),
+    ('reading_sessions',   'sessions_pages_range',    'pages_read <= 100000 and (end_page is null or end_page between 0 and 100000)')
+  ) as v(tbl, name, expr)
+  loop
+    if not exists (select 1 from pg_constraint where conname = c.name and conrelid = format('public.%I', c.tbl)::regclass) then
+      execute format('alter table public.%I add constraint %I check (%s) not valid', c.tbl, c.name, c.expr);
+    end if;
+  end loop;
+end $$;
+
 -- ───────────────────────── Row Level Security ─────────────────────────
 
 alter table public.profiles           enable row level security;

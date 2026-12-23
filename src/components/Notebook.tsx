@@ -10,7 +10,8 @@ import { actions } from "@/lib/store";
 import { useT } from "@/lib/i18n";
 import { renderQuoteCard } from "@/lib/shareCard";
 import { pad2 } from "@/lib/stats";
-import { reviewOf, type Book, type JournalNote, type LibraryEntry, type Quote, type ReadStatus } from "@/lib/types";
+import { LIMITS } from "@/lib/validate";
+import { displayTitle, reviewOf, type Book, type JournalNote, type LibraryEntry, type Quote, type ReadStatus } from "@/lib/types";
 
 type Tab = "quotes" | "notes" | "review";
 const spring = { type: "spring", stiffness: 340, damping: 34 } as const;
@@ -136,7 +137,7 @@ export default function Notebook({ book, entry, status }: { book: Book; entry?: 
                   <div className="flex items-start justify-between gap-6 px-6 pb-4 pt-6 md:px-10 md:pt-9">
                     <div className="min-w-0">
                       <p className="eyebrow">{t("nb_title")}</p>
-                      <h2 className="mt-2 font-serif text-3xl leading-[1.08] tracking-[-0.02em] md:text-4xl">{book.title}</h2>
+                      <h2 className="mt-2 font-serif text-3xl leading-[1.08] tracking-[-0.02em] md:text-4xl">{displayTitle(book)}</h2>
                       <p className="mt-1.5 text-sm text-muted">{book.author}</p>
                     </div>
                     <button
@@ -210,7 +211,7 @@ export default function Notebook({ book, entry, status }: { book: Book; entry?: 
           renderQuoteCard({
             quote: sharing?.text ?? "",
             page: sharing?.page,
-            title: book.title,
+            title: displayTitle(book),
             author: book.author,
             eyebrow: t("nb_quote_eyebrow"),
             pageLabel: lang === "es" ? "p." : "p.",
@@ -243,6 +244,7 @@ function QuotesTab({ book, quotes, onShare }: { book: Book; quotes: Quote[]; onS
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={2}
+        maxLength={LIMITS.quote}
         placeholder={t("nb_quote_ph")}
         aria-label={t("nb_quote_ph")}
         className={`${fieldCls} italic`}
@@ -328,6 +330,7 @@ function NotesTab({ book, notes, lang }: { book: Book; notes: JournalNote[]; lan
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) add();
         }}
         rows={2}
+        maxLength={LIMITS.note}
         placeholder={t("nb_note_ph")}
         aria-label={t("nb_note_ph")}
         className={fieldCls}
@@ -434,6 +437,7 @@ function ReviewTab({ book, initial, spoilers }: { book: Book; initial: string; s
         ref={area}
         value={text}
         onChange={(e) => setText(e.target.value)}
+        maxLength={LIMITS.review}
         placeholder={t("nb_review_ph")}
         aria-label={t("nb_tab_review")}
         className="bare-input mx-6 mt-5 min-h-0 flex-1 resize-none border-0 bg-transparent font-serif text-xl leading-[1.7] placeholder:text-muted/40 md:mx-10"

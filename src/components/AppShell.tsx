@@ -44,7 +44,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     document.documentElement.lang = lang;
   }, [lang]);
   const inOnboarding = pathname === "/onboarding";
-  const isLogin = pathname === "/login";
+  const isLogin = pathname === "/login" || pathname.startsWith("/login/");
+  // Una URL que no existe muestra el 404 de Lomo en vez de rebotar a la landing.
+  const isAppRoute = pathname === "/" || pathname === "/buscar" || pathname === "/perfil" || pathname.startsWith("/libro/");
   // Con sesión y sin onboarding no hay landing: se va directo a /onboarding.
   // Si la nube falla no sabemos el estado real: nada de redirecciones (evita rebotar contra el proxy).
   const cloudDown = Boolean(userId) && sync === "error";
@@ -57,9 +59,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
     // Sin onboarding, "/" muestra la landing; cualquier otra ruta vuelve a ella.
-    if (!onboardingCompleted && !inOnboarding && pathname !== "/") router.replace("/");
+    if (!onboardingCompleted && !inOnboarding && pathname !== "/" && isAppRoute) router.replace("/");
     if (onboardingCompleted && inOnboarding) router.replace("/");
-  }, [hydrated, isLogin, cloudDown, needsOnboarding, onboardingCompleted, inOnboarding, pathname, router]);
+  }, [hydrated, isLogin, cloudDown, needsOnboarding, onboardingCompleted, inOnboarding, isAppRoute, pathname, router]);
 
   if (isLogin) return <>{children}</>;
 
@@ -69,7 +71,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     ? !hydrated
     : !hydrated ||
       (needsOnboarding && !inOnboarding) ||
-      (!onboardingCompleted && !inOnboarding && !isLanding) ||
+      (!onboardingCompleted && !inOnboarding && !isLanding && isAppRoute) ||
       (onboardingCompleted && inOnboarding);
   // Recién registrado: /onboarding se pinta ya, sin esperar a que baje el perfil de la nube.
   const showOnboardingNow = inOnboarding && Boolean(userId) && !onboardingCompleted;
