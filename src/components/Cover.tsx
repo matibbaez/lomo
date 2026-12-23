@@ -116,7 +116,7 @@ function CoverImage({ src, alt, title, author, selected, depth = "base", classNa
           src={cur}
           alt={alt}
           draggable={false}
-          loading={isLocal(cur) || ready.has(cur) ? "eager" : "lazy"}
+          loading={isLocal(cur) ? "eager" : "lazy"}
           decoding="async"
           onLoad={(e) => done(e.currentTarget)}
           onError={() => {

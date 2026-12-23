@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { animate, motion } from "framer-motion";
@@ -45,12 +45,12 @@ export default function PerfilPage() {
     router.refresh();
   };
 
-  const entries = Object.values(library);
+  const entries = useMemo(() => Object.values(library), [library]);
   const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const pickable = entries.filter((e) => fold(`${e.book.title} ${e.book.author}`).includes(fold(favQuery.trim())));
   const favorites = entries.filter((e) => e.favorite).slice(0, 4);
   const year = new Date().getFullYear();
-  const summary = yearSummary(entries, sessions, year);
+  const summary = useMemo(() => yearSummary(entries, sessions, year), [entries, sessions, year]);
   const readThisYear = summary.count;
   const closeShare = useCallback(() => setSharing(false), []);
   const buildCard = useCallback(
@@ -69,18 +69,6 @@ export default function PerfilPage() {
   );
   const pct = Math.min(100, Math.round((readThisYear / yearlyGoal) * 100));
 
-  // El contador sube junto con la barra al entrar.
-  const [shown, setShown] = useState(0);
-  useEffect(() => {
-    const c = animate(0, readThisYear, {
-      duration: 1,
-      ease: [0.22, 1, 0.36, 1],
-      delay: 0.25,
-      onUpdate: (v) => setShown(Math.round(v)),
-    });
-    return () => c.stop();
-  }, [readThisYear]);
-
   return (
     <div className="grid min-w-0 grid-cols-1 gap-x-12 gap-y-14 overflow-x-clip lg:grid-cols-12 lg:items-start">
       <div className="min-w-0 lg:col-span-5">
@@ -93,7 +81,7 @@ export default function PerfilPage() {
       <section className="mt-12" aria-label="Progreso anual">
         <p className="eyebrow">{t("p_goal", { year })}</p>
         <p className="mt-2 font-serif leading-none">
-          <span className="text-7xl tabular-nums md:text-8xl">{shown}</span>
+          <CountUp value={readThisYear} />
           <span className="ml-2 text-3xl text-muted md:text-4xl">/ {yearlyGoal}</span>
         </p>
         <div className="mt-5 h-[2px] w-full bg-line" role="progressbar" aria-valuenow={readThisYear} aria-valuemax={yearlyGoal}>
@@ -385,9 +373,19 @@ export default function PerfilPage() {
       )}
       </div>
 
-      <div className="min-w-0 lg:col-span-12">
+      <div className="defer-paint min-w-0 lg:col-span-12">
         <ActivityYear />
       </div>
     </div>
   );
+}
+
+/** El contador sube junto con la barra al entrar. Aislado: solo se vuelve a dibujar el número. */
+function CountUp({ value }: { value: number }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    const c = animate(0, value, { duration: 1, ease: [0.22, 1, 0.36, 1], delay: 0.25, onUpdate: (v) => setShown(Math.round(v)) });
+    return () => c.stop();
+  }, [value]);
+  return <span className="text-7xl tabular-nums md:text-8xl">{shown}</span>;
 }

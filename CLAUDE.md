@@ -43,9 +43,9 @@ Se usa sobre todo en celular, pero en desktop no puede verse como una columna mo
 
 ## Excepciones de diseño aprobadas (pase premium)
 Estas son las únicas licencias sobre las reglas 1 y 4; no se extienden a otros elementos.
-- **Grano editorial** global: overlay SVG a `opacity: 0.025` (`body::after` en `globals.css`).
+- **Grano editorial**: overlay SVG a `opacity: 0.025` (`body::after` en `globals.css`), solo en dispositivos con mouse (rendimiento).
 - **Portadas con presencia física**: sombra `shadow-[0_10px_28px_-8px_rgba(0,0,0,0.65)]`, borde interno `ring-1 ring-inset ring-white/10` y lomo de 6px a la izquierda. Sin texto encima.
-- **Barra inferior mobile y header desktop con scroll**: `#111110` al 70–75% con `backdrop-blur`. Es la única superficie translúcida.
+- **Header desktop con scroll**: `#111110` al 70% con `backdrop-blur`. En mobile las barras son casi opacas y sin blur (rendimiento en iOS).
 - **Etiquetas de sección**: clase `.eyebrow` (Geist, 11px, mayúsculas, `tracking-[0.14em]`) + títulos Newsreader con `tracking-[-0.02em] leading-[1.08]`.
 - Números siempre con `tabular-nums` (global en `body`).
 - Skeletons con `.shimmer` (apenas perceptible).

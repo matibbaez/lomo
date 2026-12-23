@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
+import { LayoutGroup, motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import Cover from "@/components/Cover";
 import Landing from "@/components/Landing";
@@ -18,6 +18,10 @@ const TABS: { key: ReadStatus; label: Key }[] = [
 ];
 
 const spring = { type: "spring", stiffness: 300, damping: 32 } as const;
+
+const PAGE = 30; // tarjetas por tanda
+// Memoria de la sesión: al volver de una ficha quedás en la misma pestaña y con lo ya dibujado.
+const memory: { tab: ReadStatus | null; wish: boolean; limits: Record<string, number> } = { tab: null, wish: false, limits: {} };
 
 function greetingKey(): Key {
   const h = new Date().getHours();
@@ -37,10 +41,11 @@ export default function HomePage() {
 function ShelfPage() {
   const { name, library } = useShelf();
   const { t } = useT();
-  const [chosenTab, setTab] = useState<ReadStatus | null>(null);
-
-  const [wishView, setWishView] = useState(false); // dentro de Pendientes: pila o compras
-  const real = Object.values(library);
+  const [chosenTab, setTabState] = useState(memory.tab);
+  const [wishView, setWishState] = useState(memory.wish); // dentro de Pendientes: pila o compras
+  const setTab = (v: ReadStatus) => setTabState((memory.tab = v));
+  const setWishView = (v: boolean) => setWishState((memory.wish = v));
+  const real = useMemo(() => Object.values(library), [library]);
   const demo = real.length === 0;
   const entries = demo ? MOCK_LIBRARY : real;
 
@@ -58,9 +63,33 @@ function ShelfPage() {
 
   const wishCount = entries.filter((e) => e.status === "want" && e.ownership === "wish").length;
   const wishing = tab === "want" && wishView && wishCount > 0;
-  const visible = entries
-    .filter((e) => e.status === tab && (tab !== "want" || (e.ownership === "wish") === wishing))
-    .sort((a, b) => b.addedAt - a.addedAt);
+  const visible = useMemo(
+    () =>
+      entries
+        .filter((e) => e.status === tab && (tab !== "want" || (e.ownership === "wish") === wishing))
+        .sort((a, b) => b.addedAt - a.addedAt),
+    [entries, tab, wishing],
+  );
+
+  // Render progresivo: otra tanda cuando el final de la grilla se acerca a la pantalla.
+  const view = wishing ? "wish" : tab;
+  const [, redraw] = useState(0);
+  const limit = memory.limits[view] ?? PAGE;
+  const more = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = more.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      ([hit]) => {
+        if (!hit.isIntersecting) return;
+        memory.limits[view] = limit + PAGE;
+        redraw((n) => n + 1);
+      },
+      { rootMargin: "800px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [view, limit, visible.length]);
 
   return (
     <div>
@@ -128,16 +157,8 @@ function ShelfPage() {
         </p>
       )}
 
-      <AnimatePresence mode="wait" initial={false}>
       {visible.length === 0 ? (
-        <motion.div
-          key={`empty-${tab}`}
-          className="py-24 text-center"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6, transition: { duration: 0.12 } }}
-          transition={{ type: "spring", stiffness: 380, damping: 34 }}
-        >
+        <div key={`empty-${view}`} className="fade-in py-24 text-center">
           <p className="font-serif text-2xl text-fg">{t("empty_title")}</p>
           <p className="mt-2 text-sm text-muted">
             {tab === "reading" ? t("empty_reading") : t("empty_other")}
@@ -149,17 +170,10 @@ function ShelfPage() {
             {t("search_books")}
             <ArrowRight strokeWidth={1.5} className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
           </Link>
-        </motion.div>
+        </div>
       ) : (
-        <motion.ul
-          key={wishing ? "wish" : tab}
-          className="mt-8 grid grid-cols-3 gap-4 sm:grid-cols-4 sm:gap-6 md:grid-cols-5 lg:grid-cols-6"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0, y: -6, transition: { duration: 0.12 } }}
-          transition={{ duration: 0.15 }}
-        >
-          {visible.map(({ book, currentPage, ownership, lentBy }, i) => {
+        <ul key={view} className="fade-in mt-8 grid grid-cols-3 gap-4 sm:grid-cols-4 sm:gap-6 md:grid-cols-5 lg:grid-cols-6">
+          {visible.slice(0, limit).map(({ book, currentPage, ownership, lentBy }) => {
             const pct = tab === "reading" && book.pages && currentPage ? Math.min(100, Math.round((currentPage / book.pages) * 100)) : null;
             const inner = (
               <>
@@ -182,27 +196,20 @@ function ShelfPage() {
               </>
             );
             return (
-              <motion.li
-                key={book.id}
-                className="min-w-0"
-                initial={{ opacity: 0, y: 14, scale: 0.97 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                whileTap={demo ? undefined : { scale: 0.97 }}
-                transition={{ type: "spring", stiffness: 340, damping: 30, delay: Math.min(i, 14) * 0.025 }}
-              >
+              <li key={book.id} className="shelf-card min-w-0">
                 {demo ? (
                   <div>{inner}</div>
                 ) : (
-                  <Link href={bookHref(book.id)} className="group block">
+                  <Link href={bookHref(book.id)} className="group block transition-transform active:scale-[0.98]">
                     {inner}
                   </Link>
                 )}
-              </motion.li>
+              </li>
             );
           })}
-        </motion.ul>
+        </ul>
       )}
-      </AnimatePresence>
+      {visible.length > limit && <div ref={more} aria-hidden className="h-px" />}
     </div>
   );
 }

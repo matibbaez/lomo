@@ -1,4 +1,6 @@
-/** Círculo fino que gira. Hereda el color vía `currentColor` (por defecto, terracota). */
+import Logo from "@/components/Logo";
+
+/** Indicador chico de espera: el logo respirando. Hereda el color vía `currentColor`. */
 export default function Spinner({
   size = 16,
   className = "text-accent",
@@ -13,8 +15,9 @@ export default function Spinner({
       role={label ? "status" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
-      style={{ width: size, height: size }}
-      className={`inline-block shrink-0 animate-spin rounded-full border border-current border-t-transparent ${className}`}
-    />
+      className={`inline-flex shrink-0 ${className}`}
+    >
+      <Logo mono className="breathe w-auto" style={{ height: size }} />
+    </span>
   );
 }

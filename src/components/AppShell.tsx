@@ -155,7 +155,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </main>
 
       {/* Navegación inferior mobile */}
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-white/[0.06] bg-[#111110]/75 backdrop-blur-xl md:hidden">
+      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-white/[0.06] bg-[#111110]/[0.97] md:hidden">
         <ul className="grid h-16 grid-cols-4">
           {[LINKS[0], LINKS[1]].map(({ href, label, Icon }) => (
             <NavItem key={href} href={href} label={t(label)} active={isActive(href)}>

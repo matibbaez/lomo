@@ -288,7 +288,8 @@ function Ambient({ src }: { src: string }) {
         alt=""
         onLoad={(e) => (e.currentTarget.naturalWidth < 10 ? setBad(true) : setReady(true))}
         onError={() => setBad(true)}
-        className={`h-full w-full scale-125 object-cover blur-3xl transition-opacity duration-1000 ${
+        // Se difumina una miniatura y se agranda: el mismo efecto, mucho menos trabajo para el celular.
+        className={`absolute left-1/2 top-1/2 h-1/4 w-1/4 -translate-x-1/2 -translate-y-1/2 scale-[5] object-cover blur-[12px] transition-opacity duration-700 ${
           ready ? "opacity-20" : "opacity-0"
         }`}
       />

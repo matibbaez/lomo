@@ -61,11 +61,11 @@ export default function EditEdition({ book }: { book: Book }) {
 
       <Collapse show={open}>
         <form onSubmit={save} className="max-w-md space-y-5 pt-5">
-          <label className="block">
+          <label className="flex flex-col items-start gap-1">
             <span className="eyebrow">{t("ed_title")}</span>
             <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} className={`${field} font-serif text-lg`} />
           </label>
-          <label className="block">
+          <label className="flex flex-col items-start gap-1">
             <span className="eyebrow">{t("ed_pages")}</span>
             <input
               value={pages}

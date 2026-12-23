@@ -153,9 +153,8 @@ export default function SynopsisSection({ book, entry }: { book: Book; entry?: L
               {trState === "error" && <p className="mt-2 text-sm text-muted">{t("b_translate_err")}</p>}
             </>
           ) : found === undefined ? (
-            <p className="flex items-center gap-2.5 text-sm text-muted">
-              <Spinner />
-              {t("loading")}
+            <p className="py-2">
+              <Spinner size={20} label={t("loading")} />
             </p>
           ) : (
             <>
