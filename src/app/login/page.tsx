@@ -27,6 +27,7 @@ export default function LoginPage() {
   const [error, setError] = useState<Key | null>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [busyWith, setBusyWith] = useState<"google" | "email" | null>(null);
+  const [reason, setReason] = useState<string | null>(null); // código técnico del fallo
   const [info, setInfo] = useState<Key | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const sending = useRef(false); // frena el doble envío antes de que React repinte
@@ -35,12 +36,20 @@ export default function LoginPage() {
     const q = new URLSearchParams(window.location.search);
     if (q.get("mode") === "signup") setMode("up");
     if (q.get("mode") === "forgot") setMode("forgot");
-    if (q.get("error")) setError("lg_err_auth");
+    // Supabase a veces informa el error en el fragmento (#error_code=…) y no en la query.
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    const failed = q.get("error") ?? hash.get("error_code") ?? hash.get("error");
+    if (failed) {
+      setError(failed === "browser" ? "lg_err_browser" : /expired|access_denied/.test(failed) ? "lg_err_expired" : "lg_err_auth");
+      const why = q.get("reason") ?? hash.get("error_code");
+      if (why && /^[a-z0-9_]{1,60}$/.test(why)) setReason(why);
+    }
   }, []);
 
   const go = (next: Mode) => {
     setMode(next);
     setError(null);
+    setReason(null);
     setErrors({});
     setInfo(null);
     setSentTo(null);
@@ -52,6 +61,7 @@ export default function LoginPage() {
     setBusy(true);
     setBusyWith(withWhat);
     setError(null);
+    setReason(null);
     setInfo(null);
   };
   const stop = () => {
@@ -293,7 +303,12 @@ export default function LoginPage() {
                 )}
 
                 <div aria-live="polite" className="min-h-5">
-                  {error && <p className="border-l border-accent/60 pl-3 text-sm text-fg">{t(error)}</p>}
+                  {error && (
+                    <p className="border-l border-accent/60 pl-3 text-sm text-fg">
+                      {t(error)}
+                      {reason && <span className="mt-1 block text-xs text-muted">{t("lg_err_code", { code: reason })}</span>}
+                    </p>
+                  )}
                   {info && <p className="border-l border-white/20 pl-3 text-sm text-muted">{t(info)}</p>}
                 </div>
 

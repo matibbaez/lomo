@@ -5,6 +5,9 @@ import { SUPABASE_ANON_KEY, SUPABASE_URL, isSupabaseConfigured } from "@/lib/sup
 /**
  * Refresca la sesión de Supabase en cada request y decide el destino de
  * `/`, `/onboarding` y `/login` según haya sesión y `onboarding_completed`.
+ *
+ * `/auth/callback` queda fuera: si acá hubiera una sesión vieja, Supabase al descartarla borraría
+ * también el verificador PKCE que el enlace del mail necesita.
  */
 export async function proxy(request: NextRequest) {
   if (!isSupabaseConfigured) return NextResponse.next();
@@ -51,5 +54,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.json|icon|apple-icon|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|js|css|woff2?)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|auth/callback|favicon.ico|manifest.json|icon|apple-icon|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|js|css|woff2?)$).*)"],
 };
