@@ -16,6 +16,7 @@ export const remoteOf = (s: ShelfState): Remote => ({
   library: s.library,
   lists: s.lists,
   sessions: s.sessions,
+  hideSynopsis: s.hideSynopsis,
   lang: s.lang,
 });
 
@@ -59,6 +60,13 @@ const userBookRow = (e: LibraryEntry, position: number | undefined) => ({
   favorite_position: position ?? null,
   current_page: e.currentPage ?? null,
   has_spoilers: e.hasSpoilers ?? false,
+  finished_exact: e.exactDate !== false,
+  ownership: e.ownership ?? "own",
+  lent_by: e.lentBy ?? null,
+  synopsis_es: e.synopsisEs ?? null,
+  custom_title: e.book.custom?.title ?? null,
+  custom_pages: e.book.custom?.pages ?? null,
+  custom_cover_url: e.book.custom?.coverUrl ?? null,
   added_at: iso(e.addedAt),
   finished_at: e.finishedAt ? iso(e.finishedAt) : null,
 });
@@ -97,6 +105,12 @@ export async function pullRemote(sb: SupabaseClient, uid: string): Promise<Remot
       isbn: b.isbn ?? undefined,
       customSynopsis: r.custom_synopsis ?? undefined,
     };
+    const custom = {
+      ...(r.custom_title ? { title: r.custom_title as string } : {}),
+      ...(r.custom_pages ? { pages: r.custom_pages as number } : {}),
+      ...(r.custom_cover_url ? { coverUrl: r.custom_cover_url as string } : {}),
+    };
+    if (Object.keys(custom).length) Object.assign(book, custom, { custom });
     library[book.id] = {
       book,
       status: r.status as ReadStatus,
@@ -108,6 +122,10 @@ export async function pullRemote(sb: SupabaseClient, uid: string): Promise<Remot
       note: r.note ?? undefined,
       hasSpoilers: r.has_spoilers ? true : undefined,
       currentPage: r.current_page ?? undefined,
+      exactDate: r.finished_exact === false ? false : undefined,
+      ownership: r.ownership && r.ownership !== "own" ? r.ownership : undefined,
+      lentBy: r.lent_by ?? undefined,
+      synopsisEs: r.synopsis_es ?? undefined,
     };
   }
   for (const q of (quotes.data ?? []) as any[]) {
@@ -140,6 +158,7 @@ export async function pullRemote(sb: SupabaseClient, uid: string): Promise<Remot
     yearlyGoal: p?.yearly_goal ?? 24,
     onboardingCompleted: Boolean(p?.onboarding_completed),
     lang: p?.locale === "en" ? "en" : "es",
+    hideSynopsis: Boolean(p?.hide_synopsis),
     library,
     lists: bookLists,
     sessions: ((sessionRows.error ? [] : (sessionRows.data ?? [])) as any[])
@@ -170,6 +189,7 @@ export async function pushRemote(sb: SupabaseClient, uid: string, prev: Remote, 
     prev.name !== next.name ||
     prev.yearlyGoal !== next.yearlyGoal ||
     prev.lang !== next.lang ||
+    prev.hideSynopsis !== next.hideSynopsis ||
     prev.onboardingCompleted !== next.onboardingCompleted
   ) {
     const { error } = await sb.from("profiles").upsert({
@@ -178,6 +198,7 @@ export async function pushRemote(sb: SupabaseClient, uid: string, prev: Remote, 
       yearly_goal: next.yearlyGoal,
       locale: next.lang,
       onboarding_completed: next.onboardingCompleted,
+      hide_synopsis: next.hideSynopsis,
       updated_at: now,
     });
     fail(error);
@@ -198,6 +219,10 @@ export async function pushRemote(sb: SupabaseClient, uid: string, prev: Remote, 
     const before = prev.library[e.book.id];
     if (!before || same(bookRow(before.book), bookRow(e.book))) continue;
     const { id, ...patch } = bookRow(e.book);
+    // Lo corregido a mano vive en user_books: no se escribe en el catálogo compartido.
+    if (e.book.custom?.title) delete (patch as Partial<typeof patch>).title;
+    if (e.book.custom?.pages) delete (patch as Partial<typeof patch>).pages;
+    if (e.book.custom?.coverUrl) delete (patch as Partial<typeof patch>).cover_url;
     const { error } = await sb.from("books").update(patch).eq("id", id); // RLS: solo si la creaste vos
     fail(error);
   }

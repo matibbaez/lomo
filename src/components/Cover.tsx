@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen } from "lucide-react";
 import { googleCover } from "@/lib/books";
-import Spinner from "@/components/Spinner";
 
 type Props = {
   src?: string;
@@ -17,102 +16,116 @@ type Props = {
   className?: string;
 };
 
-type Stage = "primary" | "google" | "none";
+const TIMEOUT_MS = 2500;
 
-const SLOW_MS = 3000;
-
-/** Portadas locales (/public/covers): ya están en el servidor, no necesitan skeleton ni spinner. */
+/** Portadas locales (/public/covers): ya están en el servidor, no necesitan skeleton. */
 const isLocal = (s?: string) => !!s && s.startsWith("/covers/");
 
+// Memoria de la sesión: al cambiar de pestaña no se vuelve a arrancar de cero.
+const ready = new Set<string>();
+const broken = new Set<string>();
+
 /**
- * Portada 2/3: skeleton + fade-in. Si la imagen falla, tarda demasiado o llega
- * vacía (naturalWidth < 10), prueba Google Books y por último un placeholder editorial.
+ * Portada 2/3. Espera como mucho 2,5 s con un skeleton; si no llegó, muestra la tarjeta
+ * tipográfica (y si la imagen aparece después, entra con fade). Si falla, prueba Google Books.
  */
-export default function Cover({ src, alt, title, author, selected, depth = "base", className = "" }: Props) {
-  const [cur, setCur] = useState<string | undefined>(src);
-  const [stage, setStage] = useState<Stage>(src ? "primary" : "none");
-  const [loaded, setLoaded] = useState(isLocal(src));
-  const token = useRef(0);
+export default function Cover(props: Props) {
+  return <CoverImage key={props.src ?? "sin-portada"} {...props} />;
+}
 
-  const fallback = useCallback(
-    (from: Stage, failed?: string) => {
-      const mine = ++token.current;
-      if (from !== "primary" || !title) {
-        setStage("none");
-        return;
-      }
-      setStage("google");
-      setLoaded(false);
-      googleCover(title, author).then((url) => {
-        if (token.current !== mine) return;
-        if (url && url !== failed) setCur(url);
-        else setStage("none");
-      });
-    },
-    [title, author],
-  );
+function CoverImage({ src, alt, title, author, selected, depth = "base", className = "" }: Props) {
+  const [cur, setCur] = useState(src && !broken.has(src) ? src : undefined);
+  const [loaded, setLoaded] = useState(() => !!cur && (isLocal(cur) || ready.has(cur)));
+  const [gaveUp, setGaveUp] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const tried = useRef(false);
 
-  // Cambió la portada que llega por props (p. ej. la completó Google Books).
+  const tryGoogle = useCallback(() => {
+    setCur(undefined);
+    if (tried.current || !title) return setGaveUp(true);
+    tried.current = true;
+    googleCover(title, author).then((url) => {
+      if (url && url !== src && !broken.has(url)) setCur(url);
+      else setGaveUp(true);
+    });
+  }, [src, title, author]);
+
   useEffect(() => {
-    token.current++;
-    setLoaded(isLocal(src));
-    setCur(src);
-    if (src) setStage("primary");
-    else if (title) fallback("primary");
-    else setStage("none");
+    if (!cur && !tried.current) tryGoogle();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src]);
+  }, []);
 
-  // Imagen lenta: no esperamos indefinidamente.
+  // El reloj corre recién cuando la portada está en pantalla (las de más abajo cargan lazy).
   useEffect(() => {
-    if (loaded || stage === "none") return;
-    const t = setTimeout(() => fallback(stage, cur), SLOW_MS);
-    return () => clearTimeout(t);
-  }, [loaded, stage, cur, fallback]);
+    const el = root.current;
+    if (!el || loaded || gaveUp) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const io = new IntersectionObserver(([hit]) => {
+      if (hit.isIntersecting && !timer) timer = setTimeout(() => setGaveUp(true), TIMEOUT_MS);
+    });
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      clearTimeout(timer);
+    };
+  }, [loaded, gaveUp]);
+
+  const done = (img: HTMLImageElement) => {
+    const url = img.getAttribute("src")!;
+    if (img.naturalWidth < 10 || img.naturalHeight < 10) {
+      broken.add(url);
+      tryGoogle();
+    } else {
+      ready.add(url);
+      setLoaded(true);
+    }
+  };
 
   return (
     <div
+      ref={root}
       className={`relative aspect-[2/3] w-full overflow-hidden rounded-[3px] bg-surface [container-type:inline-size] transition-[transform,box-shadow] duration-300 ease-out ${
         depth === "deep"
           ? "shadow-[0_28px_60px_-18px_rgba(0,0,0,0.9)]"
           : "shadow-[0_10px_28px_-8px_rgba(0,0,0,0.65)] group-hover:-translate-y-0.5 group-hover:shadow-[0_14px_24px_-8px_rgba(0,0,0,0.8)]"
       } ${selected ? "ring-2 ring-accent" : ""} ${className}`}
     >
-      {stage !== "none" && cur && (
-        <>
-          {!loaded && <Loading />}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            key={cur}
-            src={cur}
-            alt={alt}
-            draggable={false}
-            loading={isLocal(cur) ? "eager" : undefined}
-            decoding="async"
-            onLoad={(e) => {
-              const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
-              if (w < 10 || h < 10) fallback(stage, cur);
-              else setLoaded(true);
-            }}
-            onError={() => fallback(stage, cur)}
-            className={`h-full w-full object-cover transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`}
-          />
-        </>
-      )}
-
-      {stage === "google" && !cur && <Loading />}
-
-      {stage === "none" &&
+      {/* Respaldo tipográfico: queda debajo hasta que la imagen llega */}
+      {!loaded &&
         (title ? (
-          <div className="flex h-full w-full flex-col justify-between p-[10cqw]" role="img" aria-label={alt}>
+          <div className="absolute inset-0 flex flex-col justify-between p-[10cqw]" role="img" aria-label={alt}>
             <p className="line-clamp-5 font-serif text-[13cqw] leading-[1.15] text-fg">{title}</p>
             {author && <p className="line-clamp-2 font-sans text-[8cqw] leading-tight text-muted">{author}</p>}
           </div>
         ) : (
-          <div className="flex h-full w-full items-center justify-center text-muted/50">
+          <div className="absolute inset-0 flex items-center justify-center text-muted/50">
             <BookOpen strokeWidth={1.5} className="h-6 w-6" aria-hidden />
           </div>
         ))}
+
+      {!loaded && !gaveUp && <div aria-hidden className="absolute inset-0 bg-surface"><div className="shimmer h-full w-full" /></div>}
+
+      {cur && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          key={cur}
+          ref={(img) => {
+            // Ya estaba en caché del navegador (o cargó antes de hidratar).
+            if (img && !loaded && img.complete && img.naturalWidth >= 10) done(img);
+          }}
+          src={cur}
+          alt={alt}
+          draggable={false}
+          loading={isLocal(cur) || ready.has(cur) ? "eager" : "lazy"}
+          decoding="async"
+          onLoad={(e) => done(e.currentTarget)}
+          onError={() => {
+            broken.add(cur);
+            tryGoogle();
+          }}
+          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`}
+        />
+      )}
 
       {/* Borde interno + lomo: van por encima de la imagen */}
       <div
@@ -123,15 +136,6 @@ export default function Cover({ src, alt, title, author, selected, depth = "base
         aria-hidden
         className="pointer-events-none absolute inset-y-0 left-0 w-[6px] bg-gradient-to-r from-white/10 via-transparent to-transparent"
       />
-    </div>
-  );
-}
-
-/** Skeleton + spinner fino centrado; el tamaño sigue al ancho de la portada. */
-function Loading() {
-  return (
-    <div aria-hidden className="absolute inset-0 flex items-center justify-center shimmer">
-      <Spinner size="clamp(12px, 14cqw, 22px)" className="text-muted/70" />
     </div>
   );
 }

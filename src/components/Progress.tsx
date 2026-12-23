@@ -21,14 +21,19 @@ export default function Progress({ book, entry }: { book: Book; entry: LibraryEn
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(String(current));
   const [total, setTotal] = useState("");
+  const [from, setFrom] = useState("");
 
   const target = Math.min(parseInt(draft, 10) || 0, pages || Infinity);
-  const gain = Math.max(0, target - current);
+  // Primer registro de un libro ya empezado: preguntamos por dónde venía.
+  const askStart = current === 0 && target > 40;
+  const start = askStart ? Math.min(parseInt(from, 10) || 0, target) : current;
+  const gain = Math.max(0, target - start);
   const add = (n: number) => setDraft(String(Math.min((parseInt(draft, 10) || current) + n, pages || 99999)));
 
   const save = () => {
     const tot = !pages ? parseInt(total, 10) || undefined : undefined;
-    actions.setProgress(book, target, tot);
+    actions.setProgress(book, target, tot, askStart ? start : undefined);
+    setFrom("");
     setOpen(false);
   };
 
@@ -119,6 +124,31 @@ export default function Progress({ book, entry }: { book: Book; entry: LibraryEn
               className="mt-5 block w-full max-w-sm cursor-pointer accent-[#D96B43]"
             />
           ) : null}
+
+          {askStart && (
+            <div className="mt-5">
+              <label className="block text-sm text-muted" htmlFor="pr-from">
+                {t("pr_from_q")}
+              </label>
+              <div className="mt-1 flex flex-wrap items-end gap-x-4 gap-y-2">
+                <input
+                  id="pr-from"
+                  value={from}
+                  onChange={(e) => setFrom(digits(e.target.value))}
+                  inputMode="numeric"
+                  placeholder="0"
+                  className={field}
+                />
+                <button
+                  type="button"
+                  onClick={() => setFrom(String(target))}
+                  className="pb-2 text-sm text-muted underline decoration-white/25 underline-offset-4 hover:text-fg"
+                >
+                  {t("pr_from_all")}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="mt-4 flex items-center gap-5">
             <button

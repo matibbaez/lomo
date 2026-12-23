@@ -21,3 +21,6 @@ Thumbs.db
 # Vercel y configuración local de herramientas
 .vercel
 .claude/settings.local.json
+
+# Importaciones personales (datos de lectura): nunca se suben
+/import/

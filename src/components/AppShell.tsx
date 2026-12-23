@@ -150,7 +150,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto min-h-dvh w-full max-w-6xl px-6 pb-28 pt-[max(1.5rem,env(safe-area-inset-top))] md:min-h-[calc(100dvh-4rem)] md:px-10 md:pb-24 md:pt-12">
+      <main className="mx-auto min-h-dvh w-full max-w-6xl px-6 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] md:min-h-[calc(100dvh-4rem)] md:px-10 md:pb-24 md:pt-12">
         {children}
       </main>
 

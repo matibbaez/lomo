@@ -90,6 +90,15 @@ alter table public.user_books         add column if not exists current_page int 
 alter table public.user_books         add column if not exists has_spoilers boolean not null default false;  -- la reseña tiene spoilers
 alter table public.book_journal_notes add column if not exists has_spoilers boolean not null default false;
 
+alter table public.user_books add column if not exists finished_exact   boolean not null default true;
+alter table public.user_books add column if not exists ownership        text not null default 'own' check (ownership in ('own', 'borrowed', 'wish'));
+alter table public.user_books add column if not exists lent_by          text;
+alter table public.user_books add column if not exists synopsis_es      text;
+alter table public.user_books add column if not exists custom_title     text;
+alter table public.user_books add column if not exists custom_pages     int check (custom_pages is null or custom_pages > 0);
+alter table public.user_books add column if not exists custom_cover_url text;
+alter table public.profiles   add column if not exists hide_synopsis    boolean not null default false;
+
 create index if not exists user_books_user_idx   on public.user_books (user_id);
 create index if not exists book_quotes_user_idx  on public.book_quotes (user_id, book_id);
 create index if not exists book_notes_user_idx   on public.book_journal_notes (user_id, book_id);

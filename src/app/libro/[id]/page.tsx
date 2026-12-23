@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import { ArrowLeft, Check, ListPlus, Plus, RefreshCw, Share2, Star } from "lucide-react";
@@ -10,14 +10,12 @@ import SharePanel from "@/components/SharePanel";
 import Spinner from "@/components/Spinner";
 import { renderBookCard } from "@/lib/shareCard";
 import Collapse, { EASE } from "@/components/Collapse";
+import EditEdition from "@/components/EditEdition";
+import FinishedDate from "@/components/FinishedDate";
+import OwnershipPicker from "@/components/OwnershipPicker";
+import SynopsisSection from "@/components/SynopsisSection";
 import Cover from "@/components/Cover";
-import {
-  getBookBySlug,
-  getDescription,
-  isLatin,
-  translateToSpanish,
-  type Description,
-} from "@/lib/books";
+import { getBookBySlug, isLatin } from "@/lib/books";
 import { actions, useShelf } from "@/lib/store";
 import { bookSlug, reviewOf, type Book, type ReadStatus } from "@/lib/types";
 import { useT, type Key } from "@/lib/i18n";
@@ -27,9 +25,6 @@ const STATUSES: { key: ReadStatus; label: Key }[] = [
   { key: "reading", label: "st_reading" },
   { key: "read", label: "st_read" },
 ];
-
-const trKey = (id: string) => `shelf:tr:${id}`;
-const COLLAPSED_PX = 156; // 6 líneas de leading-relaxed
 
 export default function BookPage() {
   const params = useParams<{ id: string }>();
@@ -41,20 +36,12 @@ export default function BookPage() {
   const entry = Object.values(library).find((e) => bookSlug(e.book.id) === slug);
   const [fetched, setFetched] = useState<Book | null>(null);
   const [missing, setMissing] = useState(false);
-  const [description, setDescription] = useState<Description | undefined>();
-  const [translated, setTranslated] = useState<string | null>(null);
-  const [trState, setTrState] = useState<"idle" | "loading" | "error">("idle");
   const [refreshing, setRefreshing] = useState(false);
-  const [descState, setDescState] = useState<"loading" | "done">("loading");
   const [descNonce, setDescNonce] = useState(0);
-  const [writing, setWriting] = useState(false);
-  const [draft, setDraft] = useState("");
   const [sharing, setSharing] = useState(false);
   const closeShare = useCallback(() => setSharing(false), []);
 
   const book = entry?.book ?? fetched;
-  const bookId = book?.id;
-  const title = book?.title;
 
   useEffect(() => {
     if (entry) return;
@@ -66,32 +53,6 @@ export default function BookPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, !!entry]);
 
-  // Sinopsis en el idioma activo (+ traducción cacheada si ya existe).
-  useEffect(() => {
-    if (!book) return;
-    const ctrl = new AbortController();
-    setTranslated(lang === "es" ? window.localStorage.getItem(trKey(book.id)) : null);
-    setTrState("idle");
-    setDescState("loading");
-    // Tope de 8 s: si los servicios no responden (429, red lenta) no se queda colgado.
-    const cap = setTimeout(() => {
-      if (ctrl.signal.aborted) return;
-      setDescState("done");
-      ctrl.abort();
-    }, 8000);
-    getDescription(book, lang, ctrl.signal).then((d) => {
-      clearTimeout(cap);
-      if (ctrl.signal.aborted) return;
-      setDescription(d);
-      setDescState("done");
-    });
-    return () => {
-      clearTimeout(cap);
-      ctrl.abort();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookId, title, lang, descNonce]);
-
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
@@ -100,7 +61,7 @@ export default function BookPage() {
         if (entry) {
           const old = entry.book;
           actions.updateBook(old.id, {
-            title: fresh.title,
+            title: fresh.title, // updateBook respeta lo que hayas corregido a mano
             author: fresh.author !== "Autor desconocido" ? fresh.author : old.author,
             year: fresh.year ?? old.year,
             pages: fresh.pages ?? old.pages,
@@ -109,9 +70,9 @@ export default function BookPage() {
             description: undefined,
           });
         } else setFetched(fresh);
-        window.localStorage.removeItem(trKey(fresh.id));
-        setTranslated(null);
-        setDescription(await getDescription(entry?.book ?? fresh, lang));
+        window.localStorage.removeItem(`shelf:tr:${fresh.id}`);
+        actions.setSynopsisEs(fresh.id, undefined);
+        setDescNonce((n) => n + 1);
       }
     } catch {
       /* sin red: dejamos todo como estaba */
@@ -128,19 +89,6 @@ export default function BookPage() {
       refresh();
     }
   }, [entry, refresh]);
-
-  const translate = async () => {
-    if (!description || !book) return;
-    setTrState("loading");
-    try {
-      const text = await translateToSpanish(description.text);
-      window.localStorage.setItem(trKey(book.id), text);
-      setTranslated(text);
-      setTrState("idle");
-    } catch {
-      setTrState("error");
-    }
-  };
 
   if (!book) {
     if (!missing) {
@@ -172,15 +120,6 @@ export default function BookPage() {
 
   const cover = book.coverUrl?.replace("-M.jpg", "-L.jpg");
   const showRating = entry?.status === "reading" || entry?.status === "read";
-  const synopsis = book.customSynopsis ?? translated ?? description?.text;
-  const canTranslate = lang === "es" && !!description && !description.native && !translated && !book.customSynopsis;
-  const saveSynopsis = () => {
-    const text = draft.trim();
-    actions.ensure(book);
-    actions.updateBook(book.id, { customSynopsis: text || undefined });
-    setWriting(false);
-  };
-
   return (
     <div className="relative">
       {cover && <Ambient key={cover} src={cover} />}
@@ -260,6 +199,9 @@ export default function BookPage() {
               })}
             </div>
 
+            <OwnershipPicker book={book} entry={entry} />
+            {entry?.status === "read" && <FinishedDate entry={entry} />}
+
             {/* Progreso: solo mientras lo está leyendo */}
             <Collapse show={entry?.status === "reading"}>
               {entry && <Progress key={book.id} book={book} entry={entry} />}
@@ -288,89 +230,9 @@ export default function BookPage() {
               </div>
             </Collapse>
 
-            {/* Sinopsis */}
-            {!synopsis && descState === "loading" && (
-              <p className="mt-10 flex items-center gap-2.5 text-sm text-muted">
-                <Spinner label={t("loading")} />
-                {t("loading")}
-              </p>
-            )}
-            {!synopsis && descState === "done" && !writing && (
-              <div className="mt-10">
-                <h2 className="eyebrow">{t("b_synopsis")}</h2>
-                <p className="mt-3 text-sm text-muted">{t("b_no_synopsis")}</p>
-                <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-                  <button
-                    onClick={() => setDescNonce((n) => n + 1)}
-                    className="text-fg underline decoration-white/25 underline-offset-4 hover:decoration-fg"
-                  >
-                    {t("retry")}
-                  </button>
-                  <button
-                    onClick={() => {
-                      setDraft("");
-                      setWriting(true);
-                    }}
-                    className="text-muted underline decoration-white/25 underline-offset-4 hover:text-fg"
-                  >
-                    {t("b_write_synopsis")}
-                  </button>
-                </div>
-              </div>
-            )}
-            {writing && (
-              <div className="mt-10">
-                <h2 className="eyebrow">{t("b_synopsis")}</h2>
-                <textarea
-                  autoFocus
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  rows={5}
-                  placeholder={t("b_synopsis_ph")}
-                  className="bare-input mt-3 w-full resize-y border-0 border-l border-white/20 bg-transparent py-1 pl-4 leading-relaxed placeholder:text-muted/50"
-                />
-                <div className="mt-3 flex gap-5 text-sm">
-                  <button onClick={saveSynopsis} className="text-accent transition-transform active:scale-[0.98]">
-                    {t("b_save")}
-                  </button>
-                  <button onClick={() => setWriting(false)} className="text-muted hover:text-fg">
-                    {t("b_cancel")}
-                  </button>
-                </div>
-              </div>
-            )}
-            {synopsis && (
-              <Synopsis
-                key={`synopsis-${bookId}`}
-                text={synopsis}
-                title={t("b_synopsis")}
-                more={t("b_more")}
-                less={t("b_less")}
-                note={book.customSynopsis ? t("b_own_synopsis") : translated ? t("b_translated") : null}
-              />
-            )}
-            {book.customSynopsis && !writing && (
-              <button
-                onClick={() => {
-                  setDraft(book.customSynopsis ?? "");
-                  setWriting(true);
-                }}
-                className="mt-2 text-sm text-muted underline decoration-white/25 underline-offset-4 hover:text-fg"
-              >
-                {t("b_edit_synopsis")}
-              </button>
-            )}
-            {canTranslate && (
-              <button
-                onClick={translate}
-                disabled={trState === "loading"}
-                className="mt-3 inline-flex items-center gap-2 text-sm text-muted underline decoration-white/25 underline-offset-4 transition-colors hover:text-fg disabled:opacity-60"
-              >
-                {trState === "loading" && <Spinner size={13} />}
-                {trState === "loading" ? t("b_translating") : t("b_translate")}
-              </button>
-            )}
-            {trState === "error" && <p className="mt-2 text-sm text-muted">{t("b_translate_err")}</p>}
+            <SynopsisSection key={`synopsis-${book.id}-${descNonce}`} book={book} entry={entry} />
+
+            {book.title && <EditEdition key={`edit-${book.id}`} book={book} />}
 
             {/* Nota */}
             <Notebook key={`note-${book.id}`} book={book} entry={entry} status={entry?.status} />
@@ -430,68 +292,6 @@ function Ambient({ src }: { src: string }) {
           ready ? "opacity-20" : "opacity-0"
         }`}
       />
-    </div>
-  );
-}
-
-/* ---------- Sinopsis con "Leer más" animado ---------- */
-
-function Synopsis({
-  text,
-  title,
-  more,
-  less,
-  note,
-}: {
-  text: string;
-  title: string;
-  more: string;
-  less: string;
-  note: string | null;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const [full, setFull] = useState(0);
-  const ref = useRef<HTMLParagraphElement>(null);
-
-  useLayoutEffect(() => {
-    const measure = () => setFull(ref.current?.scrollHeight ?? 0);
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [text]);
-
-  const collapsible = full > COLLAPSED_PX + 8;
-
-  return (
-    <div className="mt-10">
-      <h2 className="eyebrow">{title}</h2>
-      <motion.div
-        initial={false}
-        animate={{ maxHeight: collapsible && !expanded ? COLLAPSED_PX : full || 9999 }}
-        transition={{ duration: 0.4, ease: EASE }}
-        className="relative mt-3 overflow-hidden"
-      >
-        <p ref={ref} className="whitespace-pre-line leading-relaxed text-muted">
-          {text}
-        </p>
-        <motion.div
-          aria-hidden
-          initial={false}
-          animate={{ opacity: collapsible && !expanded ? 1 : 0 }}
-          transition={{ duration: 0.3 }}
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-bg to-transparent"
-        />
-      </motion.div>
-      {collapsible && (
-        <button
-          onClick={() => setExpanded((e) => !e)}
-          aria-expanded={expanded}
-          className="mt-2 text-sm text-fg underline decoration-white/25 underline-offset-4 hover:decoration-fg"
-        >
-          {expanded ? less : more}
-        </button>
-      )}
-      {note && <p className="mt-2 text-xs text-muted">{note}</p>}
     </div>
   );
 }

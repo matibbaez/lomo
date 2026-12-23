@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import Cover from "@/components/Cover";
-import { activityByDay, activityKpis, activityLevel, pad2, type DayActivity } from "@/lib/stats";
+import { activityLevel, isDated, pad2, readingStats, type DayActivity } from "@/lib/stats";
 import { useShelf } from "@/lib/store";
 import { useT } from "@/lib/i18n";
 import { bookHref, dayKey } from "@/lib/types";
@@ -26,8 +26,8 @@ export default function ActivityYear() {
   const todayKey = dayKey();
 
   const entries = useMemo(() => Object.values(library), [library]);
-  const days = useMemo(() => activityByDay(entries, sessions), [entries, sessions]);
-  const kpis = useMemo(() => activityKpis(days, year), [days, year]);
+  const stats = useMemo(() => readingStats(entries, sessions, year), [entries, sessions, year]);
+  const { days } = stats;
 
   const [view, setView] = useState<View>("month");
   const [month, setMonth] = useState(now.getMonth());
@@ -79,17 +79,17 @@ export default function ActivityYear() {
   /* Diario: libros terminados en el mes elegido */
   const monthBooks = entries
     .filter((e) => {
-      if (e.status !== "read") return false;
+      if (!isDated(e)) return false;
       const d = new Date(e.finishedAt ?? e.addedAt);
       return d.getFullYear() === year && d.getMonth() === month;
     })
     .sort((a, b) => (a.finishedAt ?? a.addedAt) - (b.finishedAt ?? b.addedAt));
 
   const kpiList = [
-    [t("ac_days"), kpis.readingDays],
-    [t("ac_streak"), kpis.streak],
-    [t("ac_pages"), kpis.pages.toLocaleString(locale)],
-    [t("ac_done"), kpis.finished],
+    [t("ac_days"), stats.readingDays],
+    [t("ac_streak"), stats.streak],
+    [t("ac_pages"), stats.pages.toLocaleString(locale)],
+    [t("ac_done"), stats.finished.length],
   ] as const;
 
   const navBtn =
@@ -123,6 +123,17 @@ export default function ActivityYear() {
           </div>
         ))}
       </dl>
+
+      {(stats.undated > 0 || stats.total > stats.finished.length) && (
+        <p className="mt-4 text-xs tabular-nums text-muted">
+          {[
+            stats.undated > 0 ? t("ac_undated", { n: stats.undated }) : null,
+            stats.total > stats.finished.length ? t("ac_total", { n: stats.total }) : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
 
       {/* Cabecera del mes: la comparten el calendario, las barras y el diario */}
       <div className="mt-10 flex items-center justify-between gap-4 border-b border-line pb-3">

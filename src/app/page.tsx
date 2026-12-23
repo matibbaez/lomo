@@ -39,20 +39,28 @@ function ShelfPage() {
   const { t } = useT();
   const [chosenTab, setTab] = useState<ReadStatus | null>(null);
 
+  const [wishView, setWishView] = useState(false); // dentro de Pendientes: pila o compras
   const real = Object.values(library);
   const demo = real.length === 0;
   const entries = demo ? MOCK_LIBRARY : real;
 
   const counts = useMemo(() => {
     const c: Record<ReadStatus, number> = { reading: 0, want: 0, read: 0 };
-    entries.forEach((e) => (c[e.status] += 1));
+    // La lista de compras no es parte de la pila de pendientes.
+    entries.forEach((e) => {
+      if (!(e.status === "want" && e.ownership === "wish")) c[e.status] += 1;
+    });
     return c;
   }, [entries]);
 
   // Sin elección explícita: abre en la primera pestaña que tenga libros.
   const tab = chosenTab ?? TABS.find((x) => counts[x.key] > 0)?.key ?? "reading";
 
-  const visible = entries.filter((e) => e.status === tab).sort((a, b) => b.addedAt - a.addedAt);
+  const wishCount = entries.filter((e) => e.status === "want" && e.ownership === "wish").length;
+  const wishing = tab === "want" && wishView && wishCount > 0;
+  const visible = entries
+    .filter((e) => e.status === tab && (tab !== "want" || (e.ownership === "wish") === wishing))
+    .sort((a, b) => b.addedAt - a.addedAt);
 
   return (
     <div>
@@ -100,6 +108,16 @@ function ShelfPage() {
       </div>
       </LayoutGroup>
 
+      {tab === "want" && wishCount > 0 && (
+        <div className="mt-5 flex gap-2" role="group">
+          {[false, true].map((w) => (
+            <button key={String(w)} onClick={() => setWishView(w)} aria-pressed={wishing === w} className={`tag transition-transform active:scale-[0.98] ${wishing === w ? "tag-accent" : ""}`}>
+              {w ? t("h_wish", { n: wishCount }) : t("h_pile", { n: counts.want })}
+            </button>
+          ))}
+        </div>
+      )}
+
       {demo && (
         <p className="mt-5 text-sm text-muted">
           {t("demo_a")}{" "}
@@ -134,14 +152,14 @@ function ShelfPage() {
         </motion.div>
       ) : (
         <motion.ul
-          key={tab}
+          key={wishing ? "wish" : tab}
           className="mt-8 grid grid-cols-3 gap-4 sm:grid-cols-4 sm:gap-6 md:grid-cols-5 lg:grid-cols-6"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, y: -6, transition: { duration: 0.12 } }}
           transition={{ duration: 0.15 }}
         >
-          {visible.map(({ book, currentPage }, i) => {
+          {visible.map(({ book, currentPage, ownership, lentBy }, i) => {
             const pct = tab === "reading" && book.pages && currentPage ? Math.min(100, Math.round((currentPage / book.pages) * 100)) : null;
             const inner = (
               <>
@@ -153,11 +171,14 @@ function ShelfPage() {
                     </div>
                   )}
                 </div>
-                <p className="mt-2.5 flex items-baseline gap-2 font-serif text-[15px] leading-snug">
-                  <span className="min-w-0 flex-1 truncate">{book.title}</span>
+                <p className="mt-2.5 flex items-start gap-2 font-serif text-[15px] leading-snug">
+                  <span className="line-clamp-2 min-w-0 flex-1 break-words">{book.title}</span>
                   {pct !== null && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{pct}%</span>}
                 </p>
                 <p className="mt-0.5 truncate text-xs text-muted">{book.author}</p>
+                {ownership === "borrowed" && (
+                  <p className="mt-0.5 truncate text-[11px] text-muted">{lentBy ? t("ow_return", { name: lentBy }) : t("ow_borrowed")}</p>
+                )}
               </>
             );
             return (

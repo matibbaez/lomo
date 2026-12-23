@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabase } from "./supabase/client";
 import { isSupabaseConfigured } from "./supabase/config";
 import { pullRemote, pushRemote, remoteOf, type Remote } from "./cloud";
-import { cleanTitle, dayKey, type Book, type Lang, type LibraryEntry, type ReadStatus, type ShelfState } from "./types";
+import { cleanTitle, dayKey, type Book, type Lang, type LibraryEntry, type Ownership, type ReadStatus, type ShelfState } from "./types";
 
 /**
  * Store de la app. Toda la UI lee/escribe solo desde acá.
@@ -26,6 +26,7 @@ const DEFAULT_STATE: ShelfState = {
   library: {},
   lists: [],
   sessions: [],
+  hideSynopsis: false,
   lang: "es",
 };
 
@@ -89,7 +90,8 @@ function normalize(state: ShelfState): ShelfState {
   const library: ShelfState["library"] = {};
   for (const e of entries) {
     // Títulos guardados antes de que existiera cleanTitle.
-    const title = cleanTitle(e.book.title);
+    // Un título corregido a mano se respeta tal cual.
+    const title = e.book.custom?.title ?? cleanTitle(e.book.title);
     library[e.book.id] = title !== e.book.title ? { ...e, book: { ...e.book, title } } : e;
   }
   return {
@@ -109,6 +111,7 @@ const dataOf = (s: Snapshot): ShelfState => ({
   library: s.library,
   lists: s.lists,
   sessions: s.sessions,
+  hideSynopsis: s.hideSynopsis,
   lang: s.lang,
 });
 
@@ -369,17 +372,66 @@ export const actions = {
   setStatus: (book: Book, status: ReadStatus) => {
     load();
     const prev = snapshot.library[book.id];
+    const read = status === "read";
     update({
       library: {
         ...snapshot.library,
         [book.id]: {
+          ...prev, // conserva puntaje, reseña, citas, apuntes y progreso
           book: prev?.book ?? book,
           favorite: prev?.favorite ?? false,
           addedAt: prev?.addedAt ?? Date.now(),
           status,
-          finishedAt: status === "read" ? (prev?.finishedAt ?? Date.now()) : undefined,
+          finishedAt: read ? (prev?.status === "read" ? prev.finishedAt : Date.now()) : undefined,
+          exactDate: read ? prev?.exactDate : undefined,
+          // Si lo empezaste a leer, ya no está en la lista de compras.
+          ownership: status !== "want" && prev?.ownership === "wish" ? undefined : prev?.ownership,
         },
       },
+    });
+  },
+
+  setOwnership: (book: Book, ownership: Ownership, lentBy?: string) => {
+    editEntry(book, (e) => ({
+      ...e,
+      ownership: ownership === "own" ? undefined : ownership,
+      lentBy: ownership === "borrowed" ? (lentBy ?? e.lentBy) || undefined : undefined, // "" lo borra
+    }));
+  },
+
+  /** Fecha de lectura: `null` = no la recuerdo (cuenta en el total, no en calendario ni racha). */
+  setFinishedDate: (id: string, ms: number | null) => {
+    load();
+    const e = snapshot.library[id];
+    if (!e || e.status !== "read") return;
+    update({
+      library: {
+        ...snapshot.library,
+        [id]: ms === null ? { ...e, exactDate: false } : { ...e, finishedAt: ms, exactDate: undefined },
+      },
+    });
+  },
+
+  setSynopsisEs: (id: string, text: string | undefined) => {
+    load();
+    const e = snapshot.library[id];
+    if (!e || e.synopsisEs === text) return;
+    update({ library: { ...snapshot.library, [id]: { ...e, synopsisEs: text } } });
+  },
+
+  setHideSynopsis: (hideSynopsis: boolean) => update({ hideSynopsis }),
+
+  /** Corrige título, páginas o tapa de TU edición (no toca el catálogo compartido). */
+  editBook: (book: Book, patch: { title?: string; pages?: number; coverUrl?: string }) => {
+    editEntry(book, (e) => {
+      const custom = { ...e.book.custom };
+      const next = { ...e.book };
+      if (patch.title && patch.title !== next.title) next.title = custom.title = patch.title;
+      if (patch.pages && patch.pages !== next.pages) next.pages = custom.pages = patch.pages;
+      if (patch.coverUrl && patch.coverUrl !== next.coverUrl) next.coverUrl = custom.coverUrl = patch.coverUrl;
+      next.custom = Object.keys(custom).length ? custom : undefined;
+      const currentPage = e.currentPage && next.pages ? Math.min(e.currentPage, next.pages) : e.currentPage;
+      return { ...e, book: next, currentPage };
     });
   },
 
@@ -415,17 +467,19 @@ export const actions = {
    * Guarda la página actual. Si avanzó, registra la diferencia como sesión de hoy.
    * `total` completa las páginas del libro cuando no se conocían.
    */
-  setProgress: (book: Book, page: number, total?: number) => {
+  setProgress: (book: Book, page: number, total?: number, from?: number) => {
     load();
     const prev = snapshot.library[book.id];
     const base: LibraryEntry = prev ?? { book, status: "reading", favorite: false, addedAt: Date.now() };
     const pages = total ?? base.book.pages;
     let target = Math.max(0, Math.floor(page) || 0);
     if (pages) target = Math.min(target, pages);
-    const before = base.currentPage ?? 0;
+    // `from` = por dónde venía: esas páginas no cuentan como leídas hoy.
+    const before = Math.max(base.currentPage ?? 0, Math.min(from ?? 0, target));
     const entry: LibraryEntry = {
       ...base,
-      book: total ? { ...base.book, pages: total } : base.book,
+      // Las páginas que escribís son las de TU edición.
+      book: total && total !== base.book.pages ? { ...base.book, pages: total, custom: { ...base.book.custom, pages: total } } : base.book,
       currentPage: target,
     };
     const sessions =
@@ -479,7 +533,8 @@ export const actions = {
     load();
     const entry = snapshot.library[id];
     if (!entry) return;
-    update({ library: { ...snapshot.library, [id]: { ...entry, book: { ...entry.book, ...patch } } } });
+    const book = { ...entry.book, ...patch, ...entry.book.custom }; // las correcciones del usuario ganan
+    update({ library: { ...snapshot.library, [id]: { ...entry, book } } });
   },
 
   /** Asegura que el libro esté en la estantería (como pendiente) antes de listarlo. */

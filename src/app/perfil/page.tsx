@@ -12,6 +12,7 @@ import SharePanel from "@/components/SharePanel";
 import YearPoster from "@/components/YearPoster";
 import { renderYearCard } from "@/lib/shareCard";
 import { pad2, yearSummary } from "@/lib/stats";
+
 import { actions, localImportSummary, useShelf, type ImportSummary } from "@/lib/store";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { useT } from "@/lib/i18n";
@@ -19,9 +20,10 @@ import type { Lang } from "@/lib/types";
 
 export default function PerfilPage() {
   const router = useRouter();
-  const { name, yearlyGoal, library, lists, lang, userId, email, sync } = useShelf();
+  const { name, yearlyGoal, library, lists, sessions, lang, userId, email, sync, hideSynopsis } = useShelf();
   const { t } = useT();
   const [picking, setPicking] = useState(false);
+  const [favQuery, setFavQuery] = useState("");
   const [newList, setNewList] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -44,12 +46,12 @@ export default function PerfilPage() {
   };
 
   const entries = Object.values(library);
+  const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const pickable = entries.filter((e) => fold(`${e.book.title} ${e.book.author}`).includes(fold(favQuery.trim())));
   const favorites = entries.filter((e) => e.favorite).slice(0, 4);
   const year = new Date().getFullYear();
-  const readThisYear = entries.filter(
-    (e) => e.status === "read" && new Date(e.finishedAt ?? e.addedAt).getFullYear() === year,
-  ).length;
-  const summary = yearSummary(entries, year);
+  const summary = yearSummary(entries, sessions, year);
+  const readThisYear = summary.count;
   const closeShare = useCallback(() => setSharing(false), []);
   const buildCard = useCallback(
     () =>
@@ -177,9 +179,17 @@ export default function PerfilPage() {
 
         {picking && (
           <div className="mt-6">
-            <p className="mb-3 text-sm text-muted">{t("p_pick_hint")}</p>
+            <input
+              type="search"
+              value={favQuery}
+              onChange={(e) => setFavQuery(e.target.value)}
+              aria-label={t("p_fav_search")}
+              placeholder={t("p_fav_search")}
+              className="bare-input mb-3 w-full border-0 border-b border-white/15 bg-transparent py-3 placeholder:text-muted/50 focus:border-fg/60"
+            />
+            <p className="mb-3 text-sm text-muted">{pickable.length === 0 ? t("no_results") : t("p_pick_hint")}</p>
             <ul className="grid grid-cols-4 gap-3 lg:grid-cols-5 md:grid-cols-6 md:gap-4">
-              {entries.map(({ book, favorite }) => (
+              {pickable.map(({ book, favorite }) => (
                 <li key={book.id}>
                   <button
                     onClick={() => actions.toggleFavorite(book.id)}
@@ -279,6 +289,19 @@ export default function PerfilPage() {
         </div>
       </section>
 
+      {/* Sinopsis */}
+      <section className="mt-14" aria-label={t("b_synopsis")}>
+        <h2 className="eyebrow">{t("b_synopsis")}</h2>
+        <button
+          role="switch"
+          aria-checked={hideSynopsis}
+          onClick={() => actions.setHideSynopsis(!hideSynopsis)}
+          className={`tag mt-4 transition-transform active:scale-[0.98] ${hideSynopsis ? "tag-accent" : ""}`}
+        >
+          {hideSynopsis ? t("sy_pref_on") : t("sy_pref_off")}
+        </button>
+      </section>
+
       {/* Cuenta */}
       {(userId || isSupabaseConfigured) && (
         <section className="mt-14" aria-label={t("p_account")}>
@@ -323,18 +346,43 @@ export default function PerfilPage() {
 
       {/* Reinicio */}
       <div className="mt-20 border-t border-line pt-6">
-        <button
-          onClick={() => {
-            if (!confirmReset) return setConfirmReset(true);
-            actions.resetOnboarding();
-            router.replace("/onboarding");
-          }}
-          onBlur={() => setConfirmReset(false)}
-          className="text-sm text-muted transition-colors hover:text-fg"
-        >
-          {confirmReset ? t("p_reset_confirm") : t("p_reset")}
+        <p className="eyebrow">{t("p_danger")}</p>
+        <button onClick={() => setConfirmReset(true)} className="mt-3 text-sm text-muted transition-colors hover:text-fg">
+          {t("p_reset")}
         </button>
       </div>
+      {confirmReset && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 md:items-center"
+          onClick={() => setConfirmReset(false)}
+          onKeyDown={(e) => e.key === "Escape" && setConfirmReset(false)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="reset-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-[4px] border border-line bg-surface p-6"
+          >
+            <h2 id="reset-title" className="font-serif text-2xl leading-[1.15]">{t("p_reset")}</h2>
+            <p className="mt-3 text-sm text-muted">{t("p_reset_warn")}</p>
+            <div className="mt-6 flex justify-end gap-6 text-sm">
+              <button autoFocus onClick={() => setConfirmReset(false)} className="text-muted hover:text-fg">
+                {t("b_cancel")}
+              </button>
+              <button
+                onClick={() => {
+                  actions.resetOnboarding();
+                  router.replace("/onboarding");
+                }}
+                className="text-accent transition-transform active:scale-[0.98]"
+              >
+                {t("p_reset_yes")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       </div>
 
       <div className="min-w-0 lg:col-span-12">

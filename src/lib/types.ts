@@ -10,7 +10,12 @@ export type Book = {
   description?: string;
   /** Sinopsis escrita por el usuario; tiene prioridad sobre cualquier otra. */
   customSynopsis?: string;
+  /** Correcciones del usuario sobre su edición; tienen prioridad sobre el catálogo compartido. */
+  custom?: { title?: string; pages?: number; coverUrl?: string };
 };
+
+/** tengo / prestado / quiero (sin valor = tengo). */
+export type Ownership = "own" | "borrowed" | "wish";
 
 export type Lang = "es" | "en";
 
@@ -28,6 +33,13 @@ export type LibraryEntry = {
   favorite: boolean;
   addedAt: number;
   finishedAt?: number;
+  /** false = sé que lo terminé, pero no el día: no entra en calendario ni racha. */
+  exactDate?: boolean;
+  ownership?: Ownership;
+  /** A quién hay que devolverlo. */
+  lentBy?: string;
+  /** Sinopsis en español ya traducida o resuelta (para no volver a pedirla). */
+  synopsisEs?: string;
   /** 0.5 a 5, en pasos de 0.5 */
   rating?: number;
   /** Nota única de versiones anteriores. Si no hay `review`, se muestra como reseña. */
@@ -81,6 +93,7 @@ export type ShelfState = {
   library: Record<string, LibraryEntry>;
   lists: BookList[];
   sessions: ReadingSession[];
+  hideSynopsis: boolean;
   lang: Lang;
 };
 

@@ -413,6 +413,55 @@ export async function getBookBySlug(slug: string, lang: Lang, signal?: AbortSign
   return { ...book, title: await latinTitle(book, lang, undefined, signal) };
 }
 
+/** Saca URLs, créditos y restos de markdown antes de mostrar o traducir. */
+export function cleanSynopsis(text: string): string {
+  return text
+    .replace(/\r/g, "")
+    .split(/\n-{5,}/)[0]
+    .replace(/^\s*\[\d+\]:.*$/gm, "") // referencias [1]: http://…
+    .replace(/\(\s*\[(?:source|fuente)[^\]]*\](?:\[\d+\]|\([^)]*\))?\s*\)/gi, "")
+    .replace(/[(\[]\s*(?:\[\s*)?(?:source|fuente|from)\b[^\n]*?(?:\)|\](?!\s*[(\[])|$)/gim, "")
+    .replace(/^\s*(?:—|-|–)?\s*(?:source|fuente|sinopsis de|texto de contraportada de)\s*:.*$/gim, "")
+    .replace(/\b(?:source|fuente)\s*:\s*\S*(?:https?:\/\/|www\.)\S+/gi, "")
+    .replace(/\[([^\]]+)\]\((?:https?:)?[^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\[\d+\]/g, "$1")
+    .replace(/(?:https?:\/\/|www\.)\S+/gi, "")
+    .replace(/\*\*?|__/g, "")
+    .replace(/\(\s*\)/g, "")
+    .replace(/[ \t]+([.,;:])/g, "$1")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Tapas alternativas para elegir a mano (ediciones de Open Library y Google Books). */
+export async function coverOptions(book: Book, signal?: AbortSignal): Promise<string[]> {
+  const fromOl = async () => {
+    if (!book.id.startsWith("/works/")) return [];
+    try {
+      const res = await fetch(`https://openlibrary.org${book.id}/editions.json?limit=50`, { signal });
+      if (!res.ok) return [];
+      const entries = ((await res.json()).entries ?? []) as { covers?: number[]; languages?: { key: string }[] }[];
+      const spa = (e: (typeof entries)[number]) => (e.languages?.some((l) => l.key === "/languages/spa") ? 0 : 1);
+      return entries
+        .sort((a, b) => spa(a) - spa(b))
+        .flatMap((e) => (e.covers?.[0] && e.covers[0] > 0 ? [`https://covers.openlibrary.org/b/id/${e.covers[0]}-M.jpg`] : []));
+    } catch {
+      return [];
+    }
+  };
+  const fromGoogle = async () => {
+    const q = encodeURIComponent(`intitle:${book.title}+inauthor:${book.author}`).replace(/%2B/g, "+");
+    const data = await gbJson<{ items?: { volumeInfo?: { imageLinks?: { thumbnail?: string } } }[] }>(
+      `${GB}?q=${q}&maxResults=12&fields=items(volumeInfo/imageLinks)`,
+      signal,
+    ).catch(() => null);
+    return (data?.items ?? []).map((i) => httpsThumb(i.volumeInfo?.imageLinks?.thumbnail)).filter((u): u is string => !!u);
+  };
+  const [ol, gb] = await Promise.all([fromOl(), fromGoogle()]);
+  return [...new Set([...ol.slice(0, 12), ...gb])].slice(0, 18);
+}
+
 export type Description = { text: string; /** true si ya está en el idioma activo */ native: boolean };
 
 /**
@@ -421,6 +470,12 @@ export type Description = { text: string; /** true si ya está en el idioma acti
  * se devuelve con native=false (la UI ofrece traducirla).
  */
 export async function getDescription(book: Book, lang: Lang, signal?: AbortSignal): Promise<Description | undefined> {
+  const d = await rawDescription(book, lang, signal);
+  const text = d && cleanSynopsis(d.text);
+  return d && text ? { ...d, text } : undefined;
+}
+
+async function rawDescription(book: Book, lang: Lang, signal?: AbortSignal): Promise<Description | undefined> {
   let fallback: string | undefined;
 
   if (book.id.startsWith("g:")) {
@@ -473,7 +528,7 @@ const CHUNK = 450; // MyMemory acepta ~500 bytes por consulta
 
 /** Traduce al español. Lanza error si la API falla o se agotó la cuota. */
 export async function translateToSpanish(text: string, signal?: AbortSignal): Promise<string> {
-  const sentences = text.slice(0, MAX_TRANSLATE_CHARS).split(/(?<=[.!?])\s+/);
+  const sentences = cleanSynopsis(text).slice(0, MAX_TRANSLATE_CHARS).split(/(?<=[.!?])\s+/);
   const chunks: string[] = [];
   let cur = "";
   for (const s of sentences) {
