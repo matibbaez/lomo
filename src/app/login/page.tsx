@@ -7,6 +7,7 @@ import { LayoutGroup, motion } from "framer-motion";
 import { getSupabase } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import Spinner from "@/components/Spinner";
+import { Wordmark } from "@/components/Logo";
 import { actions } from "@/lib/store";
 import { useT, type Key } from "@/lib/i18n";
 
@@ -113,8 +114,8 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-dvh flex-col bg-bg px-6 pb-10 pt-[max(1.5rem,env(safe-area-inset-top))]">
       <header className="mx-auto flex h-12 w-full max-w-6xl items-center md:px-4">
-        <Link href="/" className="font-serif text-2xl tracking-[-0.02em]">
-          Lomo
+        <Link href="/">
+          <Wordmark />
         </Link>
       </header>
 

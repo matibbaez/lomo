@@ -225,7 +225,19 @@ function footer(ctx: CanvasRenderingContext2D, f: ReturnType<typeof fonts>) {
   ctx.fillStyle = MUTED;
   ctx.font = `400 52px ${f.serif}`;
   ctx.textAlign = "left";
-  ctx.fillText("Lomo", 96, H - 108);
+  // El nombre va siempre con el logo (mismas proporciones que components/Logo.tsx).
+  const k = 34 / 250; // alto del logo, a la altura de las mayúsculas
+  [
+    [0, 60, 190],
+    [80, 0, 250],
+    [160, 35, 215],
+    [240, 80, 170],
+  ].forEach(([x, y, h], i) => {
+    ctx.fillStyle = i === 2 ? ACCENT : "#F2EFE9";
+    ctx.fillRect(96 + x * k, H - 108 - (250 - y) * k, 52 * k, h * k);
+  });
+  ctx.fillStyle = MUTED;
+  ctx.fillText("Lomo", 96 + 292 * k + 20, H - 108);
 }
 
 /* ---------- Resumen del año ---------- */

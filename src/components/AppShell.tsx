@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Library, Search, ScanLine, User } from "lucide-react";
 import BookLoader from "@/components/BookLoader";
+import { Wordmark } from "@/components/Logo";
 import { actions, useShelf } from "@/lib/store";
 import { useT, type Key } from "@/lib/i18n";
 
@@ -125,8 +126,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         }`}
       >
         <div className="mx-auto grid h-16 max-w-6xl grid-cols-[1fr_auto_1fr] items-center px-10">
-          <Link href="/" className="font-serif text-2xl tracking-tight">
-            Lomo
+          <Link href="/" className="justify-self-start">
+            <Wordmark />
           </Link>
           <nav className="flex items-center gap-8">
             {LINKS.map(({ href, label }) => (

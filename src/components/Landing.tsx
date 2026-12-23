@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { motion, useMotionValue, useScroll, useSpring, useTransform, type MotionValue } from "framer-motion";
 import Cover from "@/components/Cover";
-import Logo from "@/components/Logo";
+import { Wordmark } from "@/components/Logo";
 import YearPoster from "@/components/YearPoster";
 import { EASE } from "@/components/Collapse";
 import { useT, type Key } from "@/lib/i18n";
@@ -65,10 +65,8 @@ export default function Landing() {
         }`}
       >
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 pt-[env(safe-area-inset-top)] md:px-8">
-          <Link href="/" className="flex shrink-0 items-end gap-2.5 font-serif text-2xl leading-none tracking-[-0.02em]">
-            {/* La base de los lomos se apoya en la línea de base de la palabra */}
-            <Logo className="mb-[3px] h-[18px] w-auto shrink-0" />
-            Lomo
+          <Link href="/" className="shrink-0">
+            <Wordmark />
           </Link>
           <div className="flex items-center gap-6">
             <div className="flex gap-3 text-[11px] uppercase tracking-[0.14em]" role="group" aria-label={t("p_language")}>

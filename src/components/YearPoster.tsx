@@ -1,6 +1,7 @@
 "use client";
 
 import Cover from "@/components/Cover";
+import Logo from "@/components/Logo";
 import { useT } from "@/lib/i18n";
 import { fmtNum, pad2 } from "@/lib/stats";
 import type { Book } from "@/lib/types";
@@ -31,7 +32,10 @@ export default function YearPoster({ year, count, pages, best, top, tilt = 0, cl
     >
       <div className="flex items-start justify-between">
         <p className="eyebrow">{t("y_title", { year })}</p>
-        <span className="tag">Lomo</span>
+        <span className="tag inline-flex items-center gap-1.5">
+          <Logo className="h-2 w-auto" />
+          Lomo
+        </span>
       </div>
 
       <div className="mt-6 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-6">
