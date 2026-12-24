@@ -99,6 +99,8 @@ alter table public.user_books add column if not exists custom_pages     int chec
 alter table public.user_books add column if not exists custom_cover_url text;
 alter table public.profiles   add column if not exists hide_synopsis    boolean not null default false;
 
+alter table public.profiles   add column if not exists daily_page_goal  int not null default 0 check (daily_page_goal between 0 and 1000);  -- 0 = sin meta
+
 create index if not exists user_books_user_idx   on public.user_books (user_id);
 create index if not exists book_quotes_user_idx  on public.book_quotes (user_id, book_id);
 create index if not exists book_notes_user_idx   on public.book_journal_notes (user_id, book_id);

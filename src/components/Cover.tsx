@@ -95,9 +95,10 @@ function CoverImage({ src, alt, title, author, selected, depth = "base", classNa
       {/* Respaldo tipográfico: queda debajo hasta que la imagen llega */}
       {!loaded &&
         (title ? (
-          <div className="absolute inset-0 flex flex-col justify-between p-[10cqw]" role="img" aria-label={alt}>
-            <p className="line-clamp-5 font-serif text-[13cqw] leading-[1.15] text-fg">{title}</p>
-            {author && <p className="line-clamp-2 font-sans text-[8cqw] leading-tight text-muted">{author}</p>}
+          // En miniatura (ranking) va centrado y con cuerpo mínimo, para que se pueda leer.
+          <div className="absolute inset-0 flex flex-col justify-between p-[10cqw] @max-[64px]:items-center @max-[64px]:justify-center @max-[64px]:gap-1 @max-[64px]:text-center" role="img" aria-label={alt}>
+            <p className="line-clamp-5 max-w-full break-words font-serif text-[13cqw] leading-[1.15] text-fg @max-[64px]:line-clamp-4 @max-[64px]:text-[8px]">{title}</p>
+            {author && <p className="line-clamp-2 max-w-full break-words font-sans text-[8cqw] leading-tight text-muted @max-[64px]:line-clamp-1 @max-[64px]:text-[7px]">{author}</p>}
           </div>
         ) : (
           <div className="absolute inset-0 flex items-center justify-center text-muted/50">
@@ -105,7 +106,7 @@ function CoverImage({ src, alt, title, author, selected, depth = "base", classNa
           </div>
         ))}
 
-      {!loaded && !gaveUp && <div aria-hidden className="absolute inset-0 bg-surface"><div className="shimmer h-full w-full" /></div>}
+      {!loaded && !gaveUp && cur && <div aria-hidden className="absolute inset-0 bg-surface"><div className="shimmer h-full w-full" /></div>}
 
       {cur && (
         // eslint-disable-next-line @next/next/no-img-element

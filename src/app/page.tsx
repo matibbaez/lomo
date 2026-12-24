@@ -6,6 +6,9 @@ import { LayoutGroup, motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import Cover from "@/components/Cover";
 import Landing from "@/components/Landing";
+import Projection from "@/components/Projection";
+import SpineShelf from "@/components/SpineShelf";
+import WeekStrip from "@/components/WeekStrip";
 import { useShelf } from "@/lib/store";
 import { useT, type Key } from "@/lib/i18n";
 import { MOCK_LIBRARY } from "@/lib/mock";
@@ -21,7 +24,7 @@ const spring = { type: "spring", stiffness: 300, damping: 32 } as const;
 
 const PAGE = 30; // tarjetas por tanda
 // Memoria de la sesión: al volver de una ficha quedás en la misma pestaña y con lo ya dibujado.
-const memory: { tab: ReadStatus | null; wish: boolean; limits: Record<string, number> } = { tab: null, wish: false, limits: {} };
+const memory: { tab: ReadStatus | null; wish: boolean; spines: boolean; limits: Record<string, number> } = { tab: null, wish: false, spines: false, limits: {} };
 
 function greetingKey(): Key {
   const h = new Date().getHours();
@@ -43,6 +46,8 @@ function ShelfPage() {
   const { t } = useT();
   const [chosenTab, setTabState] = useState(memory.tab);
   const [wishView, setWishState] = useState(memory.wish); // dentro de Pendientes: pila o compras
+  const [spines, setSpinesState] = useState(memory.spines); // vista: tapas o lomos
+  const setSpines = (v: boolean) => setSpinesState((memory.spines = v));
   const setTab = (v: ReadStatus) => setTabState((memory.tab = v));
   const setWishView = (v: boolean) => setWishState((memory.wish = v));
   const real = useMemo(() => Object.values(library), [library]);
@@ -89,7 +94,7 @@ function ShelfPage() {
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [view, limit, visible.length]);
+  }, [view, limit, visible.length, spines]);
 
   return (
     <div>
@@ -106,8 +111,10 @@ function ShelfPage() {
         )}
       </header>
 
+      {!demo && <WeekStrip />}
+
       <LayoutGroup id="shelf-tabs">
-      <div role="tablist" className="mt-10 flex gap-7 border-b border-line">
+      <div role="tablist" className="mt-7 flex gap-7 border-b border-line">
         {TABS.map((tb) => {
           const active = tab === tb.key;
           return (
@@ -116,12 +123,12 @@ function ShelfPage() {
               role="tab"
               aria-selected={active}
               onClick={() => setTab(tb.key)}
-              className={`relative -mb-px pb-3 text-sm transition-colors active:scale-[0.98] ${
+              className={`relative -mb-px min-h-11 pb-3 pt-3 text-sm transition-[color,transform] duration-150 active:scale-[0.98] ${
                 active ? "text-fg" : "text-muted hover:text-fg"
               }`}
             >
               {t(tb.label)}
-              <span className={`ml-1.5 tabular-nums ${active ? "text-accent" : "text-muted/70"}`}>
+              <span className={`ml-1.5 tabular-nums transition-colors duration-150 ${active ? "text-accent" : "text-muted"}`}>
                 {counts[tb.key]}
               </span>
               {active && (
@@ -140,12 +147,28 @@ function ShelfPage() {
       {tab === "want" && wishCount > 0 && (
         <div className="mt-5 flex gap-2" role="group">
           {[false, true].map((w) => (
-            <button key={String(w)} onClick={() => setWishView(w)} aria-pressed={wishing === w} className={`tag transition-transform active:scale-[0.98] ${wishing === w ? "tag-accent" : ""}`}>
+            <button key={String(w)} onClick={() => setWishView(w)} aria-pressed={wishing === w} className={`tag hit !py-2 ${wishing === w ? "tag-accent" : ""}`}>
               {w ? t("h_wish", { n: wishCount }) : t("h_pile", { n: counts.want })}
             </button>
           ))}
         </div>
       )}
+
+      <div className="mt-5 flex items-center justify-between gap-4">
+        <div role="group" aria-label={t("sp_view")} className="flex gap-2">
+          {[false, true].map((s) => (
+            <button key={String(s)} onClick={() => setSpines(s)} aria-pressed={spines === s} className={`tag hit !px-3 !py-2 ${spines === s ? "tag-accent" : ""}`}>
+              {t(s ? "sp_spines" : "sp_covers")}
+            </button>
+          ))}
+        </div>
+        {!demo && counts.read > 0 && (
+          <Link href="/ranking" className="flex min-h-11 items-center gap-1.5 text-sm text-muted transition-[color,transform] duration-150 hover:text-fg active:scale-[0.98]">
+            {t("rk_title")}
+            <ArrowRight strokeWidth={1.5} className="h-4 w-4" />
+          </Link>
+        )}
+      </div>
 
       {demo && (
         <p className="mt-5 text-sm text-muted">
@@ -171,24 +194,48 @@ function ShelfPage() {
             <ArrowRight strokeWidth={1.5} className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
           </Link>
         </div>
+      ) : spines ? (
+        <SpineShelf key={view} entries={visible} demo={demo} />
+      ) : tab === "reading" ? (
+        <ul key={view} className="fade-in mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {visible.slice(0, limit).map((entry) => {
+            const { book, ownership, lentBy } = entry;
+            const card = (
+              <div className="flex gap-4">
+                <div className="w-24 shrink-0">
+                  <Cover src={book.coverUrl} alt={displayTitle(book)} title={displayTitle(book)} author={book.author} />
+                </div>
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <p className="line-clamp-2 break-words font-serif text-lg leading-snug">{displayTitle(book)}</p>
+                  <p className="mt-0.5 truncate text-xs text-muted">{book.author}</p>
+                  {/* Al pie: la proyección queda alineada con la base de la tapa en todas las tarjetas. */}
+                  <div className="mt-auto pt-2">
+                    <Projection entry={entry} compact />
+                    {ownership === "borrowed" && (
+                      <p className="mt-1 truncate text-[11px] text-muted">{lentBy ? t("ow_return", { name: lentBy }) : t("ow_borrowed")}</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+            return (
+              <li key={book.id} className="min-w-0">
+                {demo ? card : (
+                  <Link href={bookHref(book.id)} className="group block transition-transform active:scale-[0.98]">
+                    {card}
+                  </Link>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       ) : (
         <ul key={view} className="fade-in mt-8 grid grid-cols-3 gap-4 sm:grid-cols-4 sm:gap-6 md:grid-cols-5 lg:grid-cols-6">
-          {visible.slice(0, limit).map(({ book, currentPage, ownership, lentBy }) => {
-            const pct = tab === "reading" && book.pages && currentPage ? Math.min(100, Math.round((currentPage / book.pages) * 100)) : null;
+          {visible.slice(0, limit).map(({ book, ownership, lentBy }) => {
             const inner = (
               <>
-                <div className="relative">
-                  <Cover src={book.coverUrl} alt={displayTitle(book)} title={displayTitle(book)} author={book.author} />
-                  {pct !== null && (
-                    <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden rounded-b-[3px] bg-black/50">
-                      <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
-                    </div>
-                  )}
-                </div>
-                <p className="mt-2.5 flex items-start gap-2 font-serif text-[15px] leading-snug">
-                  <span className="line-clamp-2 min-w-0 flex-1 break-words">{displayTitle(book)}</span>
-                  {pct !== null && <span className="shrink-0 font-sans text-[11px] tabular-nums text-muted">{pct}%</span>}
-                </p>
+                <Cover src={book.coverUrl} alt={displayTitle(book)} title={displayTitle(book)} author={book.author} />
+                <p className="mt-2.5 line-clamp-2 break-words font-serif text-[15px] leading-snug">{displayTitle(book)}</p>
                 <p className="mt-0.5 truncate text-xs text-muted">{book.author}</p>
                 {ownership === "borrowed" && (
                   <p className="mt-0.5 truncate text-[11px] text-muted">{lentBy ? t("ow_return", { name: lentBy }) : t("ow_borrowed")}</p>
@@ -209,7 +256,7 @@ function ShelfPage() {
           })}
         </ul>
       )}
-      {visible.length > limit && <div ref={more} aria-hidden className="h-px" />}
+      {!spines && visible.length > limit && <div ref={more} aria-hidden className="h-px" />}
     </div>
   );
 }

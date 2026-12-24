@@ -60,7 +60,7 @@ export default function Progress({ book, entry }: { book: Book; entry: LibraryEn
             setOpen((o) => !o);
           }}
           aria-expanded={open}
-          className="h-10 rounded-[4px] border border-white/15 px-5 text-[13px] text-fg transition-[border-color,transform] hover:border-white/30 active:scale-[0.98]"
+          className="h-11 rounded-[4px] border border-white/15 px-5 text-[13px] text-fg transition-[border-color,transform] hover:border-white/30 active:scale-[0.98]"
         >
           {t("pr_update")}
         </button>
@@ -106,7 +106,7 @@ export default function Progress({ book, entry }: { book: Book; entry: LibraryEn
               <button
                 key={n}
                 onClick={() => add(n)}
-                className="h-9 rounded-[4px] border border-white/15 px-3 text-sm tabular-nums text-muted transition-[color,border-color,transform] hover:border-white/30 hover:text-fg active:scale-[0.98]"
+                className="h-11 rounded-[4px] border border-white/15 px-3 text-sm tabular-nums text-muted transition-[color,border-color,transform] hover:border-white/30 hover:text-fg active:scale-[0.98]"
               >
                 +{n}
               </button>
@@ -153,7 +153,7 @@ export default function Progress({ book, entry }: { book: Book; entry: LibraryEn
           <div className="mt-4 flex items-center gap-5">
             <button
               onClick={save}
-              className="h-10 rounded-[4px] bg-accent px-5 text-sm font-medium text-bg transition-[filter,transform] hover:brightness-110 active:scale-[0.98]"
+              className="h-11 rounded-[4px] bg-accent px-5 text-sm font-medium text-bg transition-[filter,transform] hover:brightness-110 active:scale-[0.98]"
             >
               {t("b_save")}
             </button>

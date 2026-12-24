@@ -46,7 +46,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const inOnboarding = pathname === "/onboarding";
   const isLogin = pathname === "/login" || pathname.startsWith("/login/");
   // Una URL que no existe muestra el 404 de Lomo en vez de rebotar a la landing.
-  const isAppRoute = pathname === "/" || pathname === "/buscar" || pathname === "/perfil" || pathname.startsWith("/libro/");
+  const isAppRoute = pathname === "/" || pathname === "/buscar" || pathname === "/perfil" || pathname === "/ranking" || pathname.startsWith("/libro/");
   // Con sesión y sin onboarding no hay landing: se va directo a /onboarding.
   // Si la nube falla no sabemos el estado real: nada de redirecciones (evita rebotar contra el proxy).
   const cloudDown = Boolean(userId) && sync === "error";
@@ -113,7 +113,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       {cloudDown && (
         <p
           role="status"
-          className="fixed inset-x-4 bottom-20 z-40 mx-auto flex max-w-md items-center justify-between gap-4 rounded-[4px] border border-white/[0.07] bg-[#1A1918] px-4 py-3 text-[13px] text-muted md:bottom-6"
+          className="fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md items-center justify-between gap-4 rounded-[4px] border border-white/[0.07] bg-[#1A1918] px-4 py-3 text-[13px] text-muted md:bottom-6"
         >
           <span>{t("cloud_down")}</span>
           <button onClick={() => void actions.flush()} className="shrink-0 text-fg underline decoration-white/25 underline-offset-4 transition-transform active:scale-[0.98]">

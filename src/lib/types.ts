@@ -88,6 +88,8 @@ export type BookList = {
 export type ShelfState = {
   name: string;
   yearlyGoal: number;
+  /** Meta de páginas por día. 0 = sin meta. */
+  dailyPageGoal: number;
   initialBooks: Book[];
   onboardingCompleted: boolean;
   library: Record<string, LibraryEntry>;

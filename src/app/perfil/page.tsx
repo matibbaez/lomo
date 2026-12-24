@@ -22,7 +22,7 @@ import type { Lang } from "@/lib/types";
 
 export default function PerfilPage() {
   const router = useRouter();
-  const { name, yearlyGoal, library, lists, sessions, lang, userId, email, sync, hideSynopsis } = useShelf();
+  const { name, yearlyGoal, dailyPageGoal, library, lists, sessions, lang, userId, email, sync, hideSynopsis } = useShelf();
   const { t } = useT();
   const [picking, setPicking] = useState(false);
   const [favQuery, setFavQuery] = useState("");
@@ -80,7 +80,7 @@ export default function PerfilPage() {
       <header>
         <p className="eyebrow">{t("p_profile")}</p>
         <h1 className="mt-2 font-serif text-4xl tracking-[-0.02em] leading-[1.08] md:text-5xl">{name || t("p_reader")}</h1>
-        <EditProfile name={name} goal={yearlyGoal} />
+        <EditProfile name={name} goal={yearlyGoal} daily={dailyPageGoal} />
       </header>
 
       {/* Progreso anual */}

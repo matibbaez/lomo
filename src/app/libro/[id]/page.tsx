@@ -6,6 +6,8 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Check, ListPlus, Plus, RefreshCw, Share2, Star } from "lucide-react";
 import Notebook from "@/components/Notebook";
 import Progress from "@/components/Progress";
+import Projection from "@/components/Projection";
+import VsAverage from "@/components/VsAverage";
 import SharePanel from "@/components/SharePanel";
 import Spinner from "@/components/Spinner";
 import { renderBookCard } from "@/lib/shareCard";
@@ -155,13 +157,13 @@ export default function BookPage() {
           <button
             onClick={() => router.back()}
             aria-label={t("back")}
-            className="-ml-2 flex h-10 w-10 items-center justify-center text-muted transition-[color,transform] hover:text-fg active:scale-[0.98]"
+            className="-ml-2 flex h-11 w-11 items-center justify-center text-muted transition-[color,transform] hover:text-fg active:scale-[0.98]"
           >
             <ArrowLeft strokeWidth={1.5} className="h-5 w-5" />
           </button>
           <button
             onClick={() => setSharing(true)}
-            className="-mr-2 flex h-10 items-center gap-2 px-2 text-sm text-muted transition-[color,transform] hover:text-fg active:scale-[0.98]"
+            className="-mr-2 flex h-11 items-center gap-2 px-2 text-sm text-muted transition-[color,transform] hover:text-fg active:scale-[0.98]"
           >
             <Share2 strokeWidth={1.5} className="h-4 w-4" />
             {t("b_share")}
@@ -231,6 +233,7 @@ export default function BookPage() {
             {/* Progreso: solo mientras lo está leyendo */}
             <Collapse show={entry?.status === "reading"}>
               {entry && <Progress key={book.id} book={book} entry={entry} />}
+              {entry?.status === "reading" && <Projection entry={entry} />}
             </Collapse>
 
             {/* Puntuación: solo si ya empezó el libro */}
@@ -256,6 +259,8 @@ export default function BookPage() {
               </div>
             </Collapse>
 
+            {entry?.status === "read" && <VsAverage entry={entry} />}
+
             <SynopsisSection key={`synopsis-${book.id}-${descNonce}`} book={book} entry={entry} />
 
             {book.title && <EditEdition key={`edit-${book.id}`} book={book} />}
@@ -266,11 +271,11 @@ export default function BookPage() {
             {/* Listas */}
             <ListPicker book={book} lists={lists} />
 
-            <div className="mt-14 flex items-center gap-8 text-sm text-muted">
+            <div className="mt-11 flex items-center gap-8 text-sm text-muted">
               <button
                 onClick={refresh}
                 disabled={refreshing}
-                className="flex items-center gap-2 transition-colors hover:text-fg disabled:opacity-60"
+                className="flex min-h-11 items-center gap-2 transition-[color,transform] hover:text-fg active:scale-[0.98] disabled:opacity-60"
               >
                 <RefreshCw strokeWidth={1.5} className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
                 {refreshing ? t("b_refreshing") : t("b_refresh")}
@@ -281,7 +286,7 @@ export default function BookPage() {
                     actions.remove(book.id);
                     router.back();
                   }}
-                  className="transition-colors hover:text-fg"
+                  className="min-h-11 transition-[color,transform] hover:text-fg active:scale-[0.98]"
                 >
                   {t("b_remove")}
                 </button>

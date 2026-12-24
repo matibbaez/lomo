@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabase } from "./supabase/client";
 import { isSupabaseConfigured } from "./supabase/config";
 import { pullRemote, pushRemote, remoteOf, type Remote } from "./cloud";
-import { LIMITS, clip, safeCoverUrl, validGoal, validPages, validRating } from "./validate";
+import { LIMITS, clip, safeCoverUrl, validDailyGoal, validGoal, validPages, validRating } from "./validate";
 import { cleanTitle, dayKey, type Book, type Lang, type LibraryEntry, type Ownership, type ReadStatus, type ShelfState } from "./types";
 
 /**
@@ -22,6 +22,7 @@ const cacheKey = (uid: string) => `shelf:v1:u:${uid}`;
 const DEFAULT_STATE: ShelfState = {
   name: "",
   yearlyGoal: 24,
+  dailyPageGoal: 0,
   initialBooks: [],
   onboardingCompleted: false,
   library: {},
@@ -105,6 +106,7 @@ function normalize(state: ShelfState): ShelfState {
   return {
     ...state,
     yearlyGoal: validGoal(state.yearlyGoal),
+    dailyPageGoal: validDailyGoal(state.dailyPageGoal),
     library,
     initialBooks: uniq(state.initialBooks ?? [], (b) => b.id).map(safeBook),
     lists: uniq(state.lists ?? [], (l) => l.id).map((l) => ({ ...l, bookIds: [...new Set(l.bookIds ?? [])] })),
@@ -115,6 +117,7 @@ function normalize(state: ShelfState): ShelfState {
 const dataOf = (s: Snapshot): ShelfState => ({
   name: s.name,
   yearlyGoal: s.yearlyGoal,
+  dailyPageGoal: s.dailyPageGoal,
   initialBooks: s.initialBooks,
   onboardingCompleted: s.onboardingCompleted,
   library: s.library,
@@ -204,6 +207,8 @@ async function pullAndApply(sb: SupabaseClient, uid: string) {
     ...normalize({
       ...DEFAULT_STATE,
       ...remote,
+      // Sin la columna en la base (SQL sin actualizar) se conserva lo de este dispositivo.
+      dailyPageGoal: remote.dailyPageGoal ?? snapshot.dailyPageGoal,
       initialBooks: snapshot.initialBooks,
       // Un perfil recién creado no pisa el idioma que ya elegiste.
       lang: remote.onboardingCompleted ? remote.lang : snapshot.lang,
@@ -343,6 +348,7 @@ export const actions = {
   setLang: (lang: Lang) => update({ lang }),
   setYearlyGoal: (yearlyGoal: number) =>
     update({ yearlyGoal: validGoal(yearlyGoal) }),
+  setDailyPageGoal: (dailyPageGoal: number) => update({ dailyPageGoal: validDailyGoal(dailyPageGoal) }),
   setInitialBooks: (initialBooks: Book[]) => update({ initialBooks }),
 
   completeOnboarding: () => {

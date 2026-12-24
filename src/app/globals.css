@@ -70,6 +70,21 @@ body::after {
     border-radius: 2px;
     white-space: nowrap;
   }
+  button.tag {
+    transition: color 0.16s ease, background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+  }
+  button.tag:active {
+    transform: scale(0.98);
+  }
+  /* Área táctil más grande que el dibujo (~44px de alto) sin agrandar la etiqueta. */
+  .hit {
+    position: relative;
+  }
+  .hit::after {
+    content: "";
+    position: absolute;
+    inset: -9px -4px;
+  }
   .tag-accent {
     color: #d96b43;
     border-color: rgba(217, 107, 67, 0.3);

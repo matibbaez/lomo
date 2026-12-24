@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { LIMITS, clip, clipOpt, safeCoverUrl, validGoal, validPages, validRating } from "./validate";
+import { LIMITS, clip, clipOpt, safeCoverUrl, validDailyGoal, validGoal, validPages, validRating } from "./validate";
 import type { Book, BookList, JournalNote, LibraryEntry, Quote, ReadingSession, ReadStatus, ShelfState } from "./types";
 
 /**
@@ -8,11 +8,12 @@ import type { Book, BookList, JournalNote, LibraryEntry, Quote, ReadingSession, 
  */
 
 /** Lo que vive en la nube (initialBooks es solo del onboarding). */
-export type Remote = Omit<ShelfState, "initialBooks">;
+export type Remote = Omit<ShelfState, "initialBooks" | "dailyPageGoal"> & { dailyPageGoal?: number };
 
 export const remoteOf = (s: ShelfState): Remote => ({
   name: s.name,
   yearlyGoal: s.yearlyGoal,
+  dailyPageGoal: s.dailyPageGoal,
   onboardingCompleted: s.onboardingCompleted,
   library: s.library,
   lists: s.lists,
@@ -157,6 +158,7 @@ export async function pullRemote(sb: SupabaseClient, uid: string): Promise<Remot
   return {
     name: p?.name ?? "",
     yearlyGoal: p?.yearly_goal ?? 24,
+    dailyPageGoal: p?.daily_page_goal ?? undefined,
     onboardingCompleted: Boolean(p?.onboarding_completed),
     lang: p?.locale === "en" ? "en" : "es",
     hideSynopsis: Boolean(p?.hide_synopsis),
@@ -203,6 +205,13 @@ export async function pushRemote(sb: SupabaseClient, uid: string, prev: Remote, 
       updated_at: now,
     });
     fail(error);
+  }
+
+  // Meta diaria: aparte, para que una base sin la columna nueva no frene el resto de la sincronización.
+  if ((prev.dailyPageGoal ?? 0) !== (next.dailyPageGoal ?? 0)) {
+    const { error } = await sb.from("profiles").update({ daily_page_goal: validDailyGoal(next.dailyPageGoal) }).eq("id", uid);
+    if (error && !["PGRST204", "42703"].includes(error.code)) fail(error);
+    if (error) console.error("[shelf] daily_page_goal: falta correr supabase/schema.sql");
   }
 
   const prevPos = favoritePositions(prev.library);

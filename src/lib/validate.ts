@@ -17,6 +17,7 @@ export const LIMITS = {
   synopsis: 20000,
   pages: 100000,
   goal: 365,
+  dailyPages: 1000,
   nameMin: 2,
   nameMax: 40,
   email: 254,
@@ -42,6 +43,15 @@ export function validGoal(n: unknown, fallback = 24): number {
   const v = Math.floor(Number(n));
   return Number.isFinite(v) ? Math.min(LIMITS.goal, Math.max(1, v)) : fallback;
 }
+
+/** Meta diaria de páginas: 0 (sin meta) a 1000. */
+export function validDailyGoal(n: unknown): number {
+  const v = Math.floor(Number(n));
+  return Number.isFinite(v) ? Math.min(LIMITS.dailyPages, Math.max(0, v)) : 0;
+}
+
+export const dailyGoalError = (raw: string) =>
+  raw === "" || (/^\d{1,4}$/.test(raw) && Number(raw) <= LIMITS.dailyPages) ? null : ("v_daily" as const);
 
 const EMAIL = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
 export const isEmail = (s: string) => s.trim().length <= LIMITS.email && EMAIL.test(s.trim());
