@@ -3,7 +3,7 @@
 Web app / PWA minimalista para trackear libros. Esencia visual de Letterboxd, practicidad de Goodreads, pulido de una app Apple. Reglas innegociables:
 
 ## Stack (solo gratis y open-source)
-Next.js (App Router), TypeScript, Tailwind CSS, lucide-react, framer-motion, Open Library API, Google Books API (free), html5-qrcode, Supabase Free más adelante.
+Next.js (App Router), TypeScript, Tailwind CSS, lucide-react, framer-motion, Open Library API, Google Books API (free), @zxing/browser, Supabase Free más adelante.
 **Prohibido**: SDKs pagos y analytics de terceros.
 
 ## 1. Cero "AI slop"
